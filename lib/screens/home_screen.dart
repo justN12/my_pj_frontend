@@ -268,8 +268,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         if (responseData['success'] == true && responseData['data'] is List) {
           final List<dynamic> allPosts = responseData['data'];
 
-          // กรองอาหารที่หมดอายุออก
+          // กรองอาหารที่หมดอายุออก + กรองตาม status_id และ block_user_id
           List<dynamic> validPosts = allPosts.where((post) {
+            final restaurant = post['restaurant'];
+            final statusId = restaurant?['status_id'];
+            final blockUserId = restaurant?['block_user_id'];
+            if (statusId == 0 || statusId == 2 || statusId == 3) return false;
+            if (blockUserId == 1) return false;
             final expirationDateStr = post['expiration_date']?.toString();
             if (expirationDateStr == null || expirationDateStr.isEmpty)
               return true;

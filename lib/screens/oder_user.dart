@@ -23,18 +23,8 @@ class OderUserScreen extends StatelessWidget {
     // สมมติ orders ถูกส่งมาทาง arguments (ถ้าไม่มีให้ใช้ order เดียว)
     final args = ModalRoute.of(context)?.settings.arguments;
     List<Map<String, dynamic>> ordersGroup = [order];
-
-    // --- รับ ordersGroup จาก arguments ถ้ามี ---
-    if (args is Map && args.containsKey('ordersGroup')) {
+    if (args is Map && args['ordersGroup'] is List) {
       ordersGroup = List<Map<String, dynamic>>.from(args['ordersGroup']);
-    } else if (args is Map && args.containsKey('orders')) {
-      // กรณีส่ง orders ทั้งหมดมา ให้กรองเฉพาะ oder_nb เดียวกัน
-      final allOrders = List<Map<String, dynamic>>.from(args['orders']);
-      ordersGroup = allOrders.where((o) {
-        final oOderNb = o['order_info']?['order_nb']?.toString() ?? '';
-        return oOderNb == oderNb;
-      }).toList();
-      if (ordersGroup.isEmpty) ordersGroup = [order];
     }
 
     // ถ้าไม่มี group ให้ดึงจาก order เดียว
@@ -593,8 +583,11 @@ class OderUserScreen extends StatelessWidget {
                                 // ลบทุก order ใน ordersGroup (DELETE)
                                 bool allSuccess = true;
                                 for (final o in ordersGroup) {
-                                  final orderUserId =
-                                      o['order_user_id']?.toString() ?? '';
+                                  final orderUserId = o['order_info']
+                                              ?['order_user_id']
+                                          ?.toString() ??
+                                      o['order_user_id']?.toString() ??
+                                      '';
                                   if (orderUserId.isEmpty) continue;
                                   final url =
                                       '${ApiConfig.baseUrl}/order_user.php';
@@ -715,6 +708,7 @@ class OderUserScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
+              // เพิ่มโค้ดแสดงรายละเอียด ordersGroup ตามที่ต้องการ
             ],
           ),
         ),

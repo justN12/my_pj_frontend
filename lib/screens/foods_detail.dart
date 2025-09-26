@@ -8,6 +8,7 @@ import '../user_button/user_noti.dart';
 import 'package:http/http.dart' as http;
 import 'package:geolocator/geolocator.dart';
 import 'oder_user.dart'; // <--- เพิ่มบรรทัดนี้
+import 'basket.dart'; // <--- นำเข้า BasketScreen
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 class FoodsDetail extends StatefulWidget {
@@ -1027,6 +1028,7 @@ class _FoodsDetailState extends State<FoodsDetail>
   Widget _buildActionButtons() {
     final isFree = (widget.foodPost['price_special'] == 0 ||
         widget.foodPost['price_special'] == '0');
+    final int cartCount = UserNoti.cartCount;
     return Container(
       margin: const EdgeInsets.all(24),
       child: Row(
@@ -1036,10 +1038,10 @@ class _FoodsDetailState extends State<FoodsDetail>
               onPressed: _isLoading
                   ? null
                   : () {
-                      _showOrderBottomSheet();
+                      _showCartBottomSheet();
                     },
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.black,
+                backgroundColor: const Color.fromARGB(255, 16, 163, 13),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(
@@ -1057,7 +1059,7 @@ class _FoodsDetailState extends State<FoodsDetail>
                       ),
                     )
                   : Text(
-                      isFree ? 'ส่งคำขอ' : 'ส่งคำสั่งซื้อ',
+                      'เพิ่มลงตะกร้า',
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
@@ -1066,26 +1068,80 @@ class _FoodsDetailState extends State<FoodsDetail>
             ),
           ),
           const SizedBox(width: 16),
+          // ปุ่มตะกร้าแบบเดียวกับ user_noti.dart
           Container(
+            margin: const EdgeInsets.symmetric(horizontal: 2),
             decoration: BoxDecoration(
-              color: Colors.orange.shade400,
-              borderRadius: BorderRadius.circular(16),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.orange.withOpacity(0.3),
-                  spreadRadius: 0,
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
+                  color: Colors.orange.withOpacity(0.12),
+                  blurRadius: 5,
+                  offset: const Offset(0, 1),
                 ),
               ],
+              border: Border.all(
+                color: Colors.orange.withOpacity(0.12),
+                width: 1,
+              ),
             ),
-            child: IconButton(
-              onPressed: () {
-                _showCartBottomSheet();
-              },
-              icon:
-                  const Icon(Icons.shopping_bag, color: Colors.white, size: 24),
-              padding: const EdgeInsets.all(16),
+            child: Stack(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.shopping_bag_outlined,
+                      color: Color(0xFFFF6B6B), size: 22),
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(),
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => BasketScreen(
+                          userId: widget.userId,
+                        ),
+                      ),
+                    );
+                    // Refresh cart count after returning from basket
+                    setState(() {}); // update UI immediately
+                    UserNoti.refreshCartCountForUser(widget.userId);
+                  },
+                ),
+                if (cartCount > 0)
+                  Positioned(
+                    right: 2,
+                    top: 2,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 3, vertical: 1),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Colors.red, Colors.orange.shade400],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.red.withOpacity(0.3),
+                            blurRadius: 2,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                        border: Border.all(color: Colors.white, width: 1),
+                      ),
+                      child: Text(
+                        cartCount.toString(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 8,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ],
@@ -1388,7 +1444,8 @@ class _FoodsDetailState extends State<FoodsDetail>
 
         _showCartSuccessDialog(message); // เปลี่ยนจาก _showSuccessDialog
 
-        UserNoti.refreshCartCountForUser(widget.userId);
+        await UserNoti.refreshCartCountForUser(widget.userId);
+        setState(() {}); // update UI after refresh
 
         // รีเฟรชข้อมูลโพสต์ (เช่น refreshPostsData)
         if (mounted && (ModalRoute.of(context)?.settings.arguments is Map)) {
@@ -1556,7 +1613,22 @@ class _FoodsDetailState extends State<FoodsDetail>
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: () async {
+                    Navigator.of(context).pop();
+                    // ไปหน้า BasketScreen
+                    final result = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => BasketScreen(
+                          userId: widget.userId,
+                          onCartChanged: () async {
+                            setState(() {});
+                          },
+                        ),
+                      ),
+                    );
+                    setState(() {});
+                  },
                   label: const Text(
                     'ตกลง',
                     style: TextStyle(
@@ -1564,6 +1636,8 @@ class _FoodsDetailState extends State<FoodsDetail>
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+                  icon: const Icon(Icons.shopping_bag_outlined,
+                      color: Colors.white),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.green,
                     foregroundColor: Colors.white,
@@ -2024,68 +2098,83 @@ class _FoodsDetailState extends State<FoodsDetail>
                                 }
                                 if (isInvalid) {
                                   showDialog(
-                                    context: context,
-                                    builder: (context) => AlertDialog(
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(16),
-                                      ),
-                                      backgroundColor: const Color(0xFFF8ECE7),
-                                      content: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.warning_amber_rounded,
-                                              color: Colors.red, size: 48),
-                                          const SizedBox(height: 12),
-                                          Text('เลือกเวลาไม่ถูกต้อง',
-                                              style: TextStyle(
-                                                  fontSize: 20,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Colors.black),
-                                              textAlign: TextAlign.center),
-                                          const SizedBox(height: 8),
-                                          if (openTime != null &&
-                                              closeTime != null) ...[
-                                            Text(
-                                                'ร้านเปิด ${openTime.hour.toString().padLeft(2, '0')} : ${openTime.minute.toString().padLeft(2, '0')} - ปิด ${closeTime.hour.toString().padLeft(2, '0')} : ${closeTime.minute.toString().padLeft(2, '0')}',
-                                                style: TextStyle(
-                                                    fontWeight: FontWeight.w500,
-                                                    fontSize: 16),
-                                                textAlign: TextAlign.center),
-                                            const SizedBox(height: 8),
-                                          ],
-                                          Text(warningMsg,
-                                              style: TextStyle(
-                                                  color: Colors.grey,
-                                                  fontSize: 14),
-                                              textAlign: TextAlign.center),
-                                          const SizedBox(height: 24),
-                                          SizedBox(
-                                            width: double.infinity,
-                                            child: ElevatedButton(
-                                              onPressed: () =>
-                                                  Navigator.of(context).pop(),
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor: Colors.green,
-                                                foregroundColor: Colors.white,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        vertical: 14),
-                                                shape: RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            12)),
-                                              ),
-                                              child: const Text('ตกลง',
-                                                  style: TextStyle(
-                                                      fontSize: 16,
-                                                      fontWeight:
-                                                          FontWeight.bold)),
+                                      context: context,
+                                      builder: (context) => AlertDialog(
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
                                             ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
+                                            backgroundColor:
+                                                const Color(0xFFF8ECE7),
+                                            content: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                    Icons.warning_amber_rounded,
+                                                    color: Colors.red,
+                                                    size: 48),
+                                                const SizedBox(height: 12),
+                                                Text('เลือกเวลาไม่ถูกต้อง',
+                                                    style: TextStyle(
+                                                        fontSize: 20,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: Colors.black),
+                                                    textAlign:
+                                                        TextAlign.center),
+                                                const SizedBox(height: 8),
+                                                if (openTime != null &&
+                                                    closeTime != null) ...[
+                                                  Text(
+                                                      'ร้านเปิด ${openTime.hour.toString().padLeft(2, '0')} : ${openTime.minute.toString().padLeft(2, '0')} - ปิด ${closeTime.hour.toString().padLeft(2, '0')} : ${closeTime.minute.toString().padLeft(2, '0')}',
+                                                      style: TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w500,
+                                                          fontSize: 16),
+                                                      textAlign:
+                                                          TextAlign.center),
+                                                  const SizedBox(height: 8),
+                                                ],
+                                                Text(warningMsg,
+                                                    style: TextStyle(
+                                                        color: Colors.grey,
+                                                        fontSize: 14),
+                                                    textAlign:
+                                                        TextAlign.center),
+                                                const SizedBox(height: 24),
+                                                SizedBox(
+                                                  width: double.infinity,
+                                                  child: ElevatedButton(
+                                                    onPressed: () =>
+                                                        Navigator.of(context)
+                                                            .pop(),
+                                                    style: ElevatedButton
+                                                        .styleFrom(
+                                                      backgroundColor:
+                                                          Colors.green,
+                                                      foregroundColor:
+                                                          Colors.white,
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          vertical: 14),
+                                                      shape:
+                                                          RoundedRectangleBorder(
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          12)),
+                                                    ),
+                                                    child: const Text('ตกลง',
+                                                        style: TextStyle(
+                                                            fontSize: 16,
+                                                            fontWeight:
+                                                                FontWeight
+                                                                    .bold)),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ));
                                   return;
                                 }
                                 setModalState(() => selectedTime = picked);

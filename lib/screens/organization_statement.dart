@@ -29,6 +29,7 @@ class _OrganizationStatementScreenState
   int? _selectedMonth;
   int? _selectedYear;
   DateTime _now = DateTime.now();
+  DateTimeRange? _selectedDateRange; // เพิ่มตัวแปรช่วงวันที่
 
   List<String> thaiMonths = [
     'มกราคม',
@@ -55,7 +56,39 @@ class _OrganizationStatementScreenState
 
   List<List<Map<String, dynamic>>> get filteredGroups {
     final now = DateTime.now();
-    if (_selectedFilter == 0) {
+    if (_selectedDateRange != null) {
+      // กรองตามช่วงวันที่ที่เลือก
+      return groupedOrders.where((group) {
+        final orderInfo = group.first['order_info'] ?? {};
+        final completeDateStr =
+            orderInfo['oder_complete_date']?.toString() ?? '';
+        DateTime? dt;
+        if (completeDateStr.isNotEmpty) {
+          try {
+            if (completeDateStr.contains('-')) {
+              dt = DateTime.parse(completeDateStr);
+            } else {
+              final parts = completeDateStr.split(' ');
+              final dateParts = parts[0].split('/');
+              final timeParts =
+                  parts.length > 1 ? parts[1].split(':') : ['00', '00', '00'];
+              dt = DateTime(
+                int.parse(dateParts[2]),
+                int.parse(dateParts[1]),
+                int.parse(dateParts[0]),
+                int.parse(timeParts[0]),
+                int.parse(timeParts[1]),
+                timeParts.length > 2 ? int.parse(timeParts[2]) : 0,
+              );
+            }
+          } catch (_) {}
+        }
+        return dt != null &&
+            dt.isAfter(
+                _selectedDateRange!.start.subtract(const Duration(days: 1))) &&
+            dt.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
+      }).toList();
+    } else if (_selectedFilter == 0) {
       // รายวัน: ใช้ oder_complete_date ตรงกับวันที่ปัจจุบัน
       return groupedOrders.where((group) {
         final orderInfo = group.first['order_info'] ?? {};
@@ -252,46 +285,105 @@ class _OrganizationStatementScreenState
                     ),
                     borderRadius: BorderRadius.circular(18),
                   ),
-                  child: Row(
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('คำขอทั้งหมด',
-                                style: TextStyle(
-                                    fontSize: 15,
-                                    color: Colors.white.withOpacity(0.9))),
-                            Text(
-                              '$filteredRequestCount',
-                              style: TextStyle(
-                                  fontSize: 22,
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold),
-                            ),
-                            const SizedBox(height: 10),
-                            Text('ลดขยะอาหารรวม',
-                                style: TextStyle(
-                                    fontSize: 15,
-                                    color: Colors.white.withOpacity(0.9))),
-                            Text(
-                              '${filteredSavedWaste.toStringAsFixed(2)} กิโลกรัม',
-                              style: TextStyle(
-                                  fontSize: 22,
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Column(
+                      Row(
                         children: [
-                          _buildFilterButton(0, 'รายวัน'),
-                          const SizedBox(height: 6),
-                          _buildFilterButton(1, 'รายเดือน'),
-                          const SizedBox(height: 6),
-                          _buildFilterButton(2, 'รายปี'),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('คำขอทั้งหมด',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        color: Colors.white.withOpacity(0.9))),
+                                Text(
+                                  '$filteredRequestCount',
+                                  style: TextStyle(
+                                      fontSize: 22,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 10),
+                                Text('ลดขยะอาหารรวม',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        color: Colors.white.withOpacity(0.9))),
+                                Text(
+                                  '${filteredSavedWaste.toStringAsFixed(2)} กิโลกรัม',
+                                  style: TextStyle(
+                                      fontSize: 22,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            children: [
+                              _buildFilterButton(0, 'รายวัน'),
+                              const SizedBox(height: 6),
+                              _buildFilterButton(1, 'รายเดือน'),
+                              const SizedBox(height: 6),
+                              _buildFilterButton(2, 'รายปี'),
+                            ],
+                          ),
                         ],
+                      ),
+                      // ปุ่มเลือกช่วงวันที่ใน card
+                      const SizedBox(height: 12),
+                      InkWell(
+                        onTap: () async {
+                          final picked = await showDateRangePicker(
+                            context: context,
+                            firstDate: DateTime(DateTime.now().year - 5),
+                            lastDate:
+                                DateTime.now().add(const Duration(days: 1)),
+                            initialDateRange: _selectedDateRange,
+                            builder: (context, child) {
+                              return Theme(
+                                data: ThemeData.light().copyWith(
+                                  colorScheme: const ColorScheme.light(
+                                    primary: Color(0xFF667eea),
+                                    onPrimary: Colors.white,
+                                    surface: Colors.white,
+                                    onSurface: Colors.black,
+                                  ),
+                                ),
+                                child: child!,
+                              );
+                            },
+                          );
+                          if (picked != null) {
+                            setState(() {
+                              _selectedDateRange = picked;
+                              _selectedFilter = -1; // disable filter
+                            });
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          decoration: BoxDecoration(
+                            color: Colors.grey[200],
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                                color: const Color(0xFF667eea), width: 1),
+                          ),
+                          child: Center(
+                            child: Text(
+                              _selectedDateRange == null
+                                  ? 'เลือกช่วงวันที่ - ถึงวันที่'
+                                  : 'ช่วงวันที่: ${_selectedDateRange!.start.day}/${_selectedDateRange!.start.month}/${_selectedDateRange!.start.year} - ${_selectedDateRange!.end.day}/${_selectedDateRange!.end.month}/${_selectedDateRange!.end.year}',
+                              style: TextStyle(
+                                color: const Color(0xFF667eea),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -337,7 +429,8 @@ class _OrganizationStatementScreenState
   }
 
   Widget _buildFilterButton(int value, String label) {
-    final bool selected = _selectedFilter == value;
+    final bool selected =
+        _selectedFilter == value && _selectedDateRange == null;
     return SizedBox(
       width: 100,
       height: 32,
@@ -377,6 +470,7 @@ class _OrganizationStatementScreenState
                 _selectedFilter = value;
                 _selectedMonth = pickedMonth;
                 _selectedYear = DateTime.now().year;
+                _selectedDateRange = null; // ยกเลิกช่วงวันที่
               });
             }
           } else if (value == 2) {
@@ -400,6 +494,7 @@ class _OrganizationStatementScreenState
                 _selectedFilter = value;
                 _selectedYear = pickedYear;
                 _selectedMonth = null;
+                _selectedDateRange = null; // ยกเลิกช่วงวันที่
               });
             }
           } else {
@@ -407,6 +502,7 @@ class _OrganizationStatementScreenState
               _selectedFilter = value;
               _selectedMonth = null;
               _selectedYear = null;
+              _selectedDateRange = null; // ยกเลิกช่วงวันที่
             });
           }
         },

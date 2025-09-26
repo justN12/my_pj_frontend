@@ -188,11 +188,15 @@ class _HomeOrganizationScreenState extends State<HomeOrganizationScreen> {
         final data = jsonDecode(response.body);
         if (data['success'] == true && data['data'] is List) {
           final List<dynamic> posts = data['data'];
-          // กรองอาหารฟรีที่ยังไม่หมดอายุ
           final now = DateTime.now();
           final freePosts = posts.where((post) {
             final priceSpecial = post['price_special'] ?? 0;
             final quantity = post['post_quantity'] ?? 0;
+            final restaurant = post['restaurant'];
+            final statusId = restaurant?['status_id'];
+            final blockUserId = restaurant?['block_user_id'];
+            if (statusId == 0 || statusId == 2 || statusId == 3) return false;
+            if (blockUserId == 1) return false;
             if (priceSpecial != 0 || quantity <= 0) return false;
             final expStr = post['expiration_date']?.toString() ?? '';
             if (expStr.isEmpty) return true;

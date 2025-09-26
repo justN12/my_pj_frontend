@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'basket_organization.dart';
 import '../config/api_config.dart';
 import 'package:flutter/material.dart';
 import 'organization_food_detail.dart';
@@ -43,11 +44,14 @@ class _OrganizationFoodScreenState extends State<OrganizationFoodScreen>
     'เครื่องดื่ม': 4,
   };
 
+  int _cartCount = 0;
+
   @override
   void initState() {
     super.initState();
     _initializeAnimations();
     _fetchFoodPosts();
+    _fetchCartCount();
   }
 
   void _initializeAnimations() {
@@ -112,9 +116,38 @@ class _OrganizationFoodScreenState extends State<OrganizationFoodScreen>
     }
   }
 
+  Future<void> _fetchCartCount() async {
+    try {
+      final response = await http.get(
+        Uri.parse(
+            '${ApiConfig.baseUrl}basket_organization.php?organizations_id=${widget.organizationId}'),
+        headers: ApiConfig.headers,
+      );
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        int totalQty = 0;
+        if (data is Map && data.containsKey('data') && data['data'] is List) {
+          for (final item in data['data']) {
+            final qty = item['food_quantity'];
+            totalQty += qty is int ? qty : int.tryParse(qty.toString()) ?? 0;
+          }
+        }
+        setState(() {
+          _cartCount = totalQty;
+        });
+      }
+    } catch (_) {}
+  }
+
   List<Map<String, dynamic>> _getFilteredPosts() {
     List<Map<String, dynamic>> filteredPosts = _foodPosts;
     filteredPosts = filteredPosts.where((post) {
+      // --- กรองตาม status_id และ block_user_id ---
+      final restaurant = post['restaurant'];
+      final statusId = restaurant?['status_id'];
+      final blockUserId = restaurant?['block_user_id'];
+      if (statusId == 0 || statusId == 2 || statusId == 3) return false;
+      if (blockUserId == 1) return false;
       final expirationDateStr = post['expiration_date']?.toString();
       if (expirationDateStr == null || expirationDateStr.isEmpty) return true;
       try {
@@ -138,6 +171,10 @@ class _OrganizationFoodScreenState extends State<OrganizationFoodScreen>
     }).toList();
     filteredPosts = filteredPosts
         .where((post) => (post['post_quantity'] ?? 0) != 0)
+        .toList();
+    // เฉพาะอาหารฟรี
+    filteredPosts = filteredPosts
+        .where((post) => (post['price_special'] ?? 0) == 0)
         .toList();
     if (_searchController.text.isNotEmpty) {
       filteredPosts = filteredPosts.where((post) {
@@ -249,33 +286,111 @@ class _OrganizationFoodScreenState extends State<OrganizationFoodScreen>
           ),
         ),
       ),
-      body: _fadeAnimation != null && _slideAnimation != null
-          ? FadeTransition(
-              opacity: _fadeAnimation!,
-              child: SlideTransition(
-                position: _slideAnimation!,
-                child: RefreshIndicator(
-                  onRefresh: _fetchFoodPosts,
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 28),
-                        _buildWelcomeCard(),
-                        const SizedBox(height: 32),
-                        _buildSearchSection(),
-                        const SizedBox(height: 24),
-                        _buildCategoriesSection(),
-                        const SizedBox(height: 32),
-                        _buildFoodGridSection(),
-                        const SizedBox(height: 120),
-                      ],
+      body: Stack(
+        children: [
+          _fadeAnimation != null && _slideAnimation != null
+              ? FadeTransition(
+                  opacity: _fadeAnimation!,
+                  child: SlideTransition(
+                    position: _slideAnimation!,
+                    child: RefreshIndicator(
+                      onRefresh: () async {
+                        await _fetchFoodPosts();
+                        await _fetchCartCount();
+                      },
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 28),
+                            _buildWelcomeCard(),
+                            const SizedBox(height: 32),
+                            _buildSearchSection(),
+                            const SizedBox(height: 24),
+                            _buildCategoriesSection(),
+                            const SizedBox(height: 32),
+                            _buildFoodGridSection(),
+                            const SizedBox(height: 120),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
+                )
+              : const Center(child: CircularProgressIndicator()),
+          // Floating cart button
+          if (_cartCount > 0)
+            Positioned(
+              bottom: 32,
+              right: 24,
+              child: GestureDetector(
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => BasketOrganizationScreen(
+                        organizationId: widget.organizationId,
+                        onCartChanged: () async {
+                          await _fetchCartCount();
+                          setState(() {});
+                        },
+                      ),
+                    ),
+                  );
+                  await _fetchCartCount();
+                  setState(() {});
+                },
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 64,
+                      height: 64,
+                      decoration: BoxDecoration(
+                        color: Colors.green,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.green.withOpacity(0.25),
+                            blurRadius: 12,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Icon(Icons.shopping_cart_outlined,
+                          color: Colors.white, size: 32),
+                    ),
+                    Positioned(
+                      top: -2,
+                      right: -2,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Colors.orange, Colors.red],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: Text(
+                          _cartCount.toString(),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            )
-          : const Center(child: CircularProgressIndicator()),
+            ),
+        ],
+      ),
       bottomNavigationBar: OrganizationsNavbar(
         organizationsId: widget.organizationId,
         email: widget.email,
@@ -760,17 +875,24 @@ class _OrganizationFoodScreenState extends State<OrganizationFoodScreen>
       }
     }
     return GestureDetector(
-      onTap: () {
-        Navigator.push(
+      onTap: () async {
+        await Navigator.push(
           context,
           MaterialPageRoute(
             builder: (context) => OrganizationFoodDetailScreen(
               foodPost: post,
               organizationId: widget.organizationId,
               email: widget.email,
+              onCartChanged: () async {
+                await _fetchCartCount();
+                setState(() {});
+              },
             ),
           ),
         );
+        await _fetchCartCount();
+        setState(() {});
+        // **ไม่ต้องอัพเดต post['post_quantity'] ใน _foodPosts**
       },
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 8.0),

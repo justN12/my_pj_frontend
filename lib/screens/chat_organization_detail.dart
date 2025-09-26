@@ -118,8 +118,10 @@ class _ChatOrganizationDetailState extends State<ChatOrganizationDetail> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     return Scaffold(
       backgroundColor: Colors.grey[50],
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         backgroundColor: Colors.orange,
         elevation: 0,
@@ -316,40 +318,46 @@ class _ChatOrganizationDetailState extends State<ChatOrganizationDetail> {
                     );
                   },
                 ),
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Row(
-          children: [
-            Expanded(
-              child: Container(
-                height: 48,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: Colors.grey.shade400),
-                ),
-                alignment: Alignment.center,
-                child: TextField(
-                  controller: _messageController,
-                  decoration: const InputDecoration(
-                    hintText: 'ข้อความ',
-                    border: InputBorder.none,
-                    contentPadding:
-                        EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      bottomNavigationBar: AnimatedPadding(
+        duration: const Duration(milliseconds: 150),
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: Colors.grey.shade400),
+                    ),
+                    alignment: Alignment.center,
+                    child: TextField(
+                      controller: _messageController,
+                      decoration: const InputDecoration(
+                        hintText: 'ข้อความ',
+                        border: InputBorder.none,
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      ),
+                      style: const TextStyle(fontSize: 16),
+                    ),
                   ),
-                  style: const TextStyle(fontSize: 16),
                 ),
-              ),
+                const SizedBox(width: 12),
+                IconButton(
+                  icon: const Icon(Icons.send, size: 28, color: Colors.black),
+                  onPressed: () {
+                    sendMessage();
+                  },
+                  splashRadius: 24,
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            IconButton(
-              icon: const Icon(Icons.send, size: 28, color: Colors.black),
-              onPressed: () {
-                sendMessage();
-              },
-              splashRadius: 24,
-            ),
-          ],
+          ),
         ),
       ),
     );

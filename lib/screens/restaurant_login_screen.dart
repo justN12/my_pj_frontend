@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../main.dart';
+import 'upload_file.dart';
 import 'login_screen.dart';
 import 'reset_password.dart';
 import 'home_restaurants.dart';
@@ -270,13 +271,82 @@ class _RestaurantLoginScreenState extends State<RestaurantLoginScreen> {
         print('Login response status: ${response.statusCode}');
         print('Login response body: ${response.body}');
 
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body);
+        final data = jsonDecode(response.body);
 
-          // Debug print the received data
-          print('Received login data: $data');
-          print('Restaurant ID from response: ${data['restaurant_id']}');
-          print('Restaurants ID from response: ${data['restaurants_id']}');
+        // Debug print the received data
+        print('Received login data: $data');
+        print('Restaurant ID from response: ${data['restaurant_id']}');
+        print('Restaurants ID from response: ${data['restaurants_id']}');
+        print('block_user_id: ${data['block_user_id']}');
+        print('status_id: ${data['status_id']}');
+        if (response.statusCode == 200) {
+          // เช็ค block_user_id
+          if (data['block_user_id']?.toString() == '1') {
+            AwesomeDialog(
+              context: context,
+              dialogType: DialogType.error,
+              animType: AnimType.scale,
+              title: 'บัญชีถูกบล็อก',
+              desc: 'บัญชีของคุณถูกบล็อก ไม่สามารถเข้าสู่ระบบได้',
+              btnOkOnPress: () {},
+            ).show();
+            return;
+          }
+          // เช็ค status_id == 0
+          if (data['status_id']?.toString() == '0') {
+            AwesomeDialog(
+              context: context,
+              dialogType: DialogType.info,
+              animType: AnimType.scale,
+              title: 'รออนุมัติ',
+              desc: 'บัญชีของคุณอยู่ระหว่างการพิจารณา กรุณารอการอนุมัติจากระบบ',
+              btnOkOnPress: () {},
+            ).show();
+            return;
+          }
+          // เช็ค status_id == 2
+          if (data['status_id']?.toString() == '2') {
+            AwesomeDialog(
+              context: context,
+              dialogType: DialogType.error,
+              animType: AnimType.scale,
+              title: 'บัญชีไม่อนุมัติ',
+              desc: 'บัญชีของคุณยังไม่ได้รับการอนุมัติ ไม่สามารถเข้าสู่ระบบได้',
+              btnOkOnPress: () {},
+            ).show();
+            return;
+          }
+          // เช็ค status_id == 3
+          if (data['status_id']?.toString() == '3') {
+            AwesomeDialog(
+              context: context,
+              dialogType: DialogType.warning,
+              animType: AnimType.scale,
+              title: 'เอกสารไม่ถูกต้อง',
+              desc:
+                  'บัญชีของคุณไม่อนุมัติเนื่องจากเอกสารไม่ถูกต้อง กรุณาอัปโหลดเอกสารใหม่',
+              btnOk: ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(context); // ปิด dialog
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => UploadFileScreen(
+                        userType: 'restaurant',
+                        userId: data['restaurant_id']?.toString() ??
+                            data['restaurants_id']?.toString() ??
+                            '',
+                        email: _emailController.text,
+                        name: data['restaurants_name'] ?? '',
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('อัปโหลดเอกสารใหม่'),
+              ),
+            ).show();
+            return;
+          }
           AwesomeDialog(
             context: context,
             dialogType: DialogType.success,
@@ -315,7 +385,6 @@ class _RestaurantLoginScreenState extends State<RestaurantLoginScreen> {
             );
           });
         } else {
-          final data = jsonDecode(response.body);
           AwesomeDialog(
             context: context,
             dialogType: DialogType.error,

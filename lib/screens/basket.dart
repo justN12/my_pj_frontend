@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'oder_user.dart';
 import '../config/api_config.dart';
 import 'package:flutter/material.dart';
+import '../user_button/user_noti.dart';
 import 'package:http/http.dart' as http;
+import 'reataurant_foods_detail.dart'; // <-- add import
 
 class BasketScreen extends StatefulWidget {
   final String userId;
@@ -900,6 +903,224 @@ class _BasketScreenState extends State<BasketScreen> {
     return false;
   }
 
+  // ตรวจสอบสต็อกล่าสุดจากฝั่งเซิร์ฟเวอร์ (restaurant posts) ก่อนยืนยันสั่งซื้อ
+  Future<bool> _preflightValidateStock(
+      Set<int> selectedItems, List<CartItem> cartItems) async {
+    // แคชต่อร้านค้า: restaurant_id -> { post_id: post_quantity }
+    final Map<int, Map<int, int>> latestByRestaurant = {};
+    final List<String> adjustedMessages = [];
+
+    // ตัวแปรช่วยสำหรับตรวจสอบแบบรวม (ต่อโพสต์)
+    final Map<int, int> desiredByPost =
+        {}; // post_id -> จำนวนที่ผู้ใช้ต้องการ (ผลรวมของที่เลือกไว้)
+    final Map<int, int> postToRestaurant =
+        {}; // post_id -> restaurant_id ของโพสต์นั้น
+    final Map<int, String> postToName = {}; // post_id -> ชื่ออาหาร สำหรับแสดงผล
+
+    // ฟังก์ชันช่วย: ดึงโพสต์ล่าสุดของร้าน และแมป post_id -> post_quantity
+    Future<Map<int, int>> _fetchRestaurantPostsQuantities(
+        int restaurantId) async {
+      if (latestByRestaurant.containsKey(restaurantId)) {
+        return latestByRestaurant[restaurantId]!;
+      }
+      final url =
+          '${ApiConfig.baseUrl}${ApiConfig.getRestaurantPosts}?restaurant_id=$restaurantId';
+      try {
+        final resp = await http
+            .get(Uri.parse(url), headers: {'Content-Type': 'application/json'});
+        if (resp.statusCode == 200) {
+          final body = jsonDecode(resp.body);
+          if (body is Map && body['success'] == true && body['data'] is List) {
+            final List data = body['data'];
+            final Map<int, int> map = {};
+            for (final p in data) {
+              final m = Map<String, dynamic>.from(p as Map);
+              final pid = int.tryParse(m['post_id']?.toString() ?? '') ?? -1;
+              final qty =
+                  int.tryParse(m['post_quantity']?.toString() ?? '') ?? 0;
+              if (pid > 0) map[pid] = qty;
+            }
+            latestByRestaurant[restaurantId] = map;
+            return map;
+          }
+        }
+      } catch (_) {}
+      // กรณีผิดพลาด คืนค่าเป็น map ว่าง
+      latestByRestaurant[restaurantId] = {};
+      return {};
+    }
+
+    // 1) ตรวจสอบรายรายการ เปรียบเทียบกับ post_quantity ล่าสุด (ปรับจำนวนให้อัตโนมัติหากเกิน)
+    for (final item in cartItems.where((i) => selectedItems.contains(i.id))) {
+      final restaurantId = item.restaurantId;
+      final postId = item.postId;
+
+      // เก็บข้อมูลเพื่อใช้ตรวจสอบรวมในขั้นตอนที่ 2
+      desiredByPost[postId] = (desiredByPost[postId] ?? 0) + item.quantity;
+      postToRestaurant[postId] = restaurantId;
+      postToName[postId] = item.name;
+
+      final latestMap = await _fetchRestaurantPostsQuantities(restaurantId);
+      final latestAvailable = latestMap[postId];
+
+      if (latestAvailable == null) {
+        // หากดึงข้อมูลไม่ได้ ข้ามการตรวจสอบรายรายการสำหรับชิ้นนี้
+        continue;
+      }
+
+      if (item.quantity > latestAvailable) {
+        if (latestAvailable <= 0) {
+          // หากคงเหลือเป็น 0 ให้ลบออกจากตะกร้า
+          await deleteBasketItem(item.id);
+          adjustedMessages.add('ลบ "${item.name}" ออก (สินค้าหมดแล้ว)');
+        } else {
+          // ปรับจำนวนให้เท่ากับจำนวนคงเหลือล่าสุด
+          final success = await _updateBasketQuantity(item.id, latestAvailable);
+          if (success) {
+            setState(() {
+              if (_cachedCartItems != null) {
+                final idx =
+                    _cachedCartItems!.indexWhere((i) => i.id == item.id);
+                if (idx != -1) {
+                  _cachedCartItems![idx] = CartItem(
+                    id: item.id,
+                    name: item.name,
+                    store: item.store,
+                    imageUrl: item.imageUrl,
+                    discountPrice: item.discountPrice,
+                    quantity: latestAvailable,
+                    availableQuantity: latestAvailable,
+                    postId: item.postId,
+                    restaurantId: item.restaurantId,
+                    closeTime: item.closeTime,
+                    openTime: item.openTime,
+                    expirationDate: item.expirationDate,
+                  );
+                }
+              }
+            });
+            adjustedMessages.add(
+                'ปรับจำนวน "${item.name}" เป็น $latestAvailable ชิ้น (คงเหลือล่าสุด)');
+          }
+        }
+      }
+    }
+
+    // หากมีการปรับจำนวน แสดงข้อความแจ้งเตือนและหยุดการส่งคำสั่งซื้อไว้ก่อน
+    if (adjustedMessages.isNotEmpty) {
+      if (!mounted) return false;
+      await showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('ปรับจำนวนตามสต็อกล่าสุด'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: adjustedMessages
+                .map((msg) => Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(msg),
+                    ))
+                .toList(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('ตกลง'),
+            ),
+          ],
+        ),
+      );
+      return false; // ยกเลิกการส่ง ให้ผู้ใช้ตรวจสอบและกดยืนยันอีกครั้ง
+    }
+
+    // 2) ตรวจสอบแบบรวม เปรียบเทียบกับ (post_quantity - จำนวนที่ถูกจองในคำสั่งซื้อ)
+    // ดึงคำสั่งซื้อทั้งหมด เพื่อรวมจำนวนที่ถูกจองในสถานะ 0 (รอ) หรือ 1 (ยืนยันแล้ว)
+    final Map<int, int> reservedByPost = {}; // post_id -> จำนวนที่ถูกจองไว้
+    try {
+      final ordersResp = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}${ApiConfig.orderUser}'),
+        headers: ApiConfig.headers,
+      );
+      if (ordersResp.statusCode == 200) {
+        final ordersJson = jsonDecode(ordersResp.body);
+        if (ordersJson is Map && ordersJson['data'] is List) {
+          for (final e in ordersJson['data']) {
+            final o = Map<String, dynamic>.from(e as Map);
+            final post = o['post'] ?? {};
+            final info = o['order_info'] ?? {};
+            final pid = int.tryParse(
+                    (post['post_id'] ?? info['post_id'] ?? '').toString()) ??
+                -1;
+            if (pid <= 0) continue;
+            final status = int.tryParse(info['status']?.toString() ?? '0') ?? 0;
+            if (status == 0 || status == 1) {
+              final q =
+                  int.tryParse(info['post_quantity']?.toString() ?? '0') ?? 0;
+              reservedByPost[pid] = (reservedByPost[pid] ?? 0) + q;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    // ตรวจสอบจำนวนที่ผู้ใช้ต้องการกับจำนวนคงเหลือจริง = post_quantity - reserved
+    final List<String> overflowMessages = [];
+    for (final entry in desiredByPost.entries) {
+      final postId = entry.key;
+      final desiredQty = entry.value;
+      final restaurantId = postToRestaurant[postId];
+      if (restaurantId == null) continue;
+
+      // ให้แน่ใจว่ามีข้อมูล post_quantity ล่าสุดของร้านค้าแล้ว
+      final latestMap = latestByRestaurant[restaurantId] ??
+          await _fetchRestaurantPostsQuantities(restaurantId);
+      final latestPostQty = latestMap[postId] ?? 0;
+      final reserved = reservedByPost[postId] ?? 0;
+      final remaining = latestPostQty - reserved;
+
+      if (remaining < desiredQty) {
+        final name = postToName[postId] ?? 'รายการอาหาร';
+        final left = remaining < 0 ? 0 : remaining;
+        overflowMessages.add(
+            '• "$name" เหลือ $left ชิ้น \n(คุณสั่งไปเเล้ว $reserved / รอยืนยัน $reserved)');
+      }
+    }
+
+    if (overflowMessages.isNotEmpty) {
+      if (!mounted) return false;
+      await showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('ไม่สามารถสั่งซื้อได้เกินจำนวนคงเหลือ'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: overflowMessages
+                .map((msg) => Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(msg),
+                    ))
+                .toList(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('ตกลง'),
+            ),
+          ],
+        ),
+      );
+      return false; // บล็อกไม่ให้ส่งคำสั่งซื้อ
+    }
+
+    return true; // ผ่านการตรวจสอบ สามารถส่งคำสั่งซื้อได้
+  }
+
   void _showPickUpTimeSheet(
       BuildContext context, Set<int> selectedItems, List<CartItem> cartItems) {
     TimeOfDay selectedTime = TimeOfDay.now();
@@ -1003,20 +1224,25 @@ class _BasketScreenState extends State<BasketScreen> {
     // ฟังก์ชันตรวจสอบเวลาเลือกใน basket.dart
     bool _validatePickupTimeWithOpenClose(
         TimeOfDay time, String openTimeStr, String closeTimeStr) {
-      final now = TimeOfDay.fromDateTime(DateTime.now());
-      final pickedMinutes = time.hour * 60 + time.minute;
-      final nowMinutes = now.hour * 60 + now.minute;
-      if (pickedMinutes < nowMinutes) return false;
+      // แปลง open/close เป็น int (hour/minute)
       final openParts = openTimeStr.split(':');
       final closeParts = closeTimeStr.split(':');
-      if (openParts.length >= 2 && closeParts.length >= 2) {
-        final openMinutes = (int.tryParse(openParts[0]) ?? 0) * 60 +
-            (int.tryParse(openParts[1]) ?? 0);
-        final closeMinutes = (int.tryParse(closeParts[0]) ?? 23) * 60 +
-            (int.tryParse(closeParts[1]) ?? 59);
-        if (pickedMinutes < openMinutes || pickedMinutes >= closeMinutes)
-          return false;
-      }
+      int openHour = openParts.length > 0 ? int.tryParse(openParts[0]) ?? 0 : 0;
+      int openMinute =
+          openParts.length > 1 ? int.tryParse(openParts[1]) ?? 0 : 0;
+      int closeHour =
+          closeParts.length > 0 ? int.tryParse(closeParts[0]) ?? 23 : 23;
+      int closeMinute =
+          closeParts.length > 1 ? int.tryParse(closeParts[1]) ?? 59 : 59;
+      int pickedMinutes = time.hour * 60 + time.minute;
+      int openMinutes = openHour * 60 + openMinute;
+      int closeMinutes = closeHour * 60 + closeMinute;
+      final now = TimeOfDay.fromDateTime(DateTime.now());
+      int nowMinutes = now.hour * 60 + now.minute;
+      // ต้องมากกว่าปัจจุบัน และอยู่ระหว่างเปิด/ปิด
+      if (pickedMinutes < nowMinutes) return false;
+      if (pickedMinutes < openMinutes || pickedMinutes >= closeMinutes)
+        return false;
       return true;
     }
 
@@ -1070,6 +1296,46 @@ class _BasketScreenState extends State<BasketScreen> {
                   shownStores.add(item.store);
                 }
 
+                // --- ดึง open/close จากร้านแรกที่เลือก ---
+                String openTimeStr = '';
+                String closeTimeStr = '';
+                for (final item in cartItems
+                    .where((item) => selectedItems.contains(item.id))) {
+                  openTimeStr = item.openTime;
+                  closeTimeStr = item.closeTime;
+                  break;
+                }
+
+                // --- ฟังก์ชันตรวจสอบเวลาเลือกใน basket.dart ---
+                bool _validatePickupTimeWithOpenClose(
+                    TimeOfDay time, String openTimeStr, String closeTimeStr) {
+                  // แปลง open/close เป็น int (hour/minute)
+                  final openParts = openTimeStr.split(':');
+                  final closeParts = closeTimeStr.split(':');
+                  int openHour = openParts.length > 0
+                      ? int.tryParse(openParts[0]) ?? 0
+                      : 0;
+                  int openMinute = openParts.length > 1
+                      ? int.tryParse(openParts[1]) ?? 0
+                      : 0;
+                  int closeHour = closeParts.length > 0
+                      ? int.tryParse(closeParts[0]) ?? 23
+                      : 23;
+                  int closeMinute = closeParts.length > 1
+                      ? int.tryParse(closeParts[1]) ?? 59
+                      : 59;
+                  int pickedMinutes = time.hour * 60 + time.minute;
+                  int openMinutes = openHour * 60 + openMinute;
+                  int closeMinutes = closeHour * 60 + closeMinute;
+                  final now = TimeOfDay.fromDateTime(DateTime.now());
+                  int nowMinutes = now.hour * 60 + now.minute;
+                  // ต้องมากกว่าปัจจุบัน และอยู่ระหว่างเปิด/ปิด
+                  if (pickedMinutes < nowMinutes) return false;
+                  if (pickedMinutes < openMinutes ||
+                      pickedMinutes >= closeMinutes) return false;
+                  return true;
+                }
+
                 return Container(
                   decoration: BoxDecoration(
                     color: Colors.white,
@@ -1108,18 +1374,10 @@ class _BasketScreenState extends State<BasketScreen> {
                                   bool isInvalid = false;
                                   String warningMsg = '';
                                   // ดึง open/close จากร้านแรกที่เลือก
-                                  String openTimeStr = '';
-                                  String closeTimeStr = '';
-                                  for (final item in cartItems.where((item) =>
-                                      selectedItems.contains(item.id))) {
-                                    openTimeStr = item.closeTime.replaceAll(
-                                        RegExp(r'[0-9]{2}:[0-9]{2}:[0-9]{2}'),
-                                        item.closeTime); // สมมติ open_time มีใน item
-                                    closeTimeStr = item.closeTime;
-                                    break;
-                                  }
+                                  String openTimeStr2 = openTimeStr;
+                                  String closeTimeStr2 = closeTimeStr;
                                   if (!_validatePickupTimeWithOpenClose(
-                                      picked, openTimeStr, closeTimeStr)) {
+                                      picked, openTimeStr2, closeTimeStr2)) {
                                     isInvalid = true;
                                     warningMsg =
                                         'กรุณาเลือกเวลาระหว่างร้านเปิดถึงร้านปิด และไม่เป็นอดีต';
@@ -1271,44 +1529,14 @@ class _BasketScreenState extends State<BasketScreen> {
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton.icon(
-                            onPressed: !isValidTime
+                            onPressed: !_validatePickupTimeWithOpenClose(
+                                    selectedTime, openTimeStr, closeTimeStr)
                                 ? null
                                 : () async {
-                                    if (!_validatePickupTime(selectedTime)) {
-                                      // หาร้านที่ปิดก่อนเวลาที่เลือก (เช็คเพียงครั้งเดียวต่อร้าน)
-                                      String affectedStores = '';
-                                      Set<String> checkedStores = {};
-
-                                      for (final item in cartItems.where(
-                                          (item) => selectedItems
-                                              .contains(item.id))) {
-                                        if (checkedStores.contains(item.store))
-                                          continue;
-
-                                        if (item.closeTime.isNotEmpty) {
-                                          final closeParts =
-                                              item.closeTime.split(':');
-                                          if (closeParts.length >= 2) {
-                                            final closeHour =
-                                                int.tryParse(closeParts[0]) ??
-                                                    23;
-                                            final closeMinute =
-                                                int.tryParse(closeParts[1]) ??
-                                                    59;
-                                            final pickUpMinutes =
-                                                selectedTime.hour * 60 +
-                                                    selectedTime.minute;
-                                            final closeMinutes =
-                                                closeHour * 60 + closeMinute;
-                                            if (pickUpMinutes >= closeMinutes) {
-                                              affectedStores +=
-                                                  '• ${item.store} (ปิด ${item.closeTime})\n';
-                                            }
-                                          }
-                                        }
-                                        checkedStores.add(item.store);
-                                      }
-
+                                    if (!_validatePickupTimeWithOpenClose(
+                                        selectedTime,
+                                        openTimeStr,
+                                        closeTimeStr)) {
                                       showDialog(
                                         context: context,
                                         builder: (context) => AlertDialog(
@@ -1332,30 +1560,10 @@ class _BasketScreenState extends State<BasketScreen> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               const Text(
-                                                'ร้านอาหารปิดก่อนเวลาที่คุณเลือก:',
+                                                'เวลาที่เลือกไม่อยู่ในช่วงร้านเปิด-ปิด',
                                                 style: TextStyle(
                                                     fontWeight:
                                                         FontWeight.w500),
-                                              ),
-                                              const SizedBox(height: 12),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.all(12),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.red[50],
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                  border: Border.all(
-                                                      color:
-                                                          Colors.red.shade200),
-                                                ),
-                                                child: Text(
-                                                  affectedStores.trim(),
-                                                  style: TextStyle(
-                                                    color: Colors.red.shade700,
-                                                    fontSize: 14,
-                                                  ),
-                                                ),
                                               ),
                                               const SizedBox(height: 12),
                                               const Text(
@@ -1384,6 +1592,15 @@ class _BasketScreenState extends State<BasketScreen> {
                                       );
                                       return;
                                     }
+
+                                    // --- New: Preflight stock validation just before submit ---
+                                    final ok = await _preflightValidateStock(
+                                        selectedItems, cartItems);
+                                    if (!ok) {
+                                      // Validation adjusted or blocked; do not submit yet
+                                      return;
+                                    }
+
                                     Navigator.pop(context);
                                     await _submitBasketOrder(
                                         selectedItems, cartItems, selectedTime);
@@ -1393,14 +1610,20 @@ class _BasketScreenState extends State<BasketScreen> {
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
-                                color:
-                                    !isValidTime ? Colors.grey : Colors.white,
+                                color: !_validatePickupTimeWithOpenClose(
+                                        selectedTime, openTimeStr, closeTimeStr)
+                                    ? Colors.grey
+                                    : Colors.white,
                               ),
                             ),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: !isValidTime
-                                  ? Colors.grey[300]
-                                  : Colors.green,
+                              backgroundColor:
+                                  !_validatePickupTimeWithOpenClose(
+                                          selectedTime,
+                                          openTimeStr,
+                                          closeTimeStr)
+                                      ? Colors.grey[300]
+                                      : Colors.green,
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(vertical: 16),
                               shape: RoundedRectangleBorder(
@@ -1451,6 +1674,8 @@ class _BasketScreenState extends State<BasketScreen> {
 
     bool allSuccess = true;
     String message = '';
+    // --- เก็บ order_user_id ที่สร้างใหม่ ---
+    List<int> createdOrderUserIds = [];
     for (final item
         in cartItems.where((item) => selectedItems.contains(item.id))) {
       final postId = item.postId.toString();
@@ -1474,6 +1699,17 @@ class _BasketScreenState extends State<BasketScreen> {
         // ลบข้อมูลในตะกร้าทันทีหลังสั่งซื้อสำเร็จ (เรียก basket.php)
         if (response.statusCode == 201 || response.statusCode == 200) {
           await _deleteBasketAfterOrderBasketPhp(userId, postId);
+          // --- ดึง order_user_id ที่สร้างใหม่ ---
+          try {
+            final respJson = json.decode(response.body);
+            if (respJson is Map && respJson.containsKey('order_user_id')) {
+              createdOrderUserIds.add(
+                respJson['order_user_id'] is int
+                    ? respJson['order_user_id']
+                    : int.tryParse(respJson['order_user_id'].toString()) ?? 0,
+              );
+            }
+          } catch (_) {}
         } else {
           allSuccess = false;
           try {
@@ -1490,6 +1726,27 @@ class _BasketScreenState extends State<BasketScreen> {
         message = 'เกิดข้อผิดพลาดในการเชื่อมต่อ';
       }
     }
+
+    // --- ดึงข้อมูล order ทั้งกลุ่มที่มี oder_nb เดียวกัน ---
+    List<Map<String, dynamic>> ordersGroup = [];
+    try {
+      final ordersResp = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}${ApiConfig.orderUser}?user_id=$userId'),
+        headers: ApiConfig.headers,
+      );
+      if (ordersResp.statusCode == 200) {
+        final ordersJson = json.decode(ordersResp.body);
+        if (ordersJson is Map &&
+            ordersJson['data'] is List &&
+            ordersJson['data'].isNotEmpty) {
+          final allOrders = List<Map<String, dynamic>>.from(ordersJson['data']);
+          ordersGroup = allOrders.where((o) {
+            final oOderNb = o['order_info']?['order_nb']?.toString() ?? '';
+            return oOderNb == oderNb.toString();
+          }).toList();
+        }
+      }
+    } catch (_) {}
 
     setState(() {
       if (_cachedCartItems != null) {
@@ -1519,7 +1776,9 @@ class _BasketScreenState extends State<BasketScreen> {
       }
     });
 
-    _showConfirmOrderDialog(context, pickUpTime, allSuccess, message);
+    // --- ส่งไปหน้า OderUserScreen พร้อมข้อมูล ordersGroup ---
+    _showConfirmOrderDialog(
+        context, pickUpTime, allSuccess, message, ordersGroup);
   }
 
   // เพิ่มฟังก์ชันลบข้อมูลในตะกร้าหลังสั่งซื้อ (เรียก basket.php)
@@ -1544,7 +1803,9 @@ class _BasketScreenState extends State<BasketScreen> {
   }
 
   void _showConfirmOrderDialog(BuildContext context, TimeOfDay selectedTime,
-      [bool success = true, String message = '']) {
+      [bool success = true,
+      String message = '',
+      List<Map<String, dynamic>> ordersGroup = const []]) {
     final timeStr =
         '${selectedTime.hour.toString().padLeft(2, '0')} : ${selectedTime.minute.toString().padLeft(2, '0')} น';
     showDialog(
@@ -1587,9 +1848,45 @@ class _BasketScreenState extends State<BasketScreen> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: () {
+                onPressed: () async {
                   Navigator.of(context).pop();
-                  // TODO: อัพเดตจำนวนตะกร้า/refresh parent ถ้าต้องการ
+
+                  // --- Refresh floating cart badge everywhere ---
+                  await UserNoti.refreshCartCountForUser(widget.userId);
+
+                  // --- Refresh RestaurantFoodsDetail (foods list + cart) for affected restaurants ---
+                  if (ordersGroup.isNotEmpty) {
+                    final Set<String> restaurantIds = {};
+                    for (final o in ordersGroup) {
+                      final r = o['restaurant'] ?? {};
+                      final rid =
+                          (r['restaurant_id'] ?? r['restaurants_id'] ?? '')
+                              .toString();
+                      if (rid.isNotEmpty) restaurantIds.add(rid);
+                    }
+                    for (final rid in restaurantIds) {
+                      await RestaurantFoodsDetail
+                          .refreshFoodsAndCartForRestaurant(rid);
+                    }
+                  }
+
+                  // --- Navigate to order details if success ---
+                  if (success && ordersGroup.isNotEmpty) {
+                    Navigator.of(context).pushReplacement(
+                      MaterialPageRoute(
+                        builder: (_) => OderUserScreen(
+                          order: ordersGroup.first,
+                          userId: widget.userId,
+                          email: '', // ส่ง email ถ้ามี
+                        ),
+                        settings: RouteSettings(arguments: {
+                          'ordersGroup': ordersGroup,
+                        }),
+                      ),
+                    );
+                  }
+
+                  // Notify parent if needed
                   if (widget.onCartChanged != null) widget.onCartChanged!();
                 },
                 icon: const Icon(Icons.check, color: Colors.white),

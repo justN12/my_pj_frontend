@@ -180,15 +180,22 @@ class _HomeRestaurantScreenState extends State<HomeRestaurantScreen> {
       _isLoadingIncome = true;
     });
     try {
-      final response = await http.get(
+      // --- order_user.php ---
+      final responseUser = await http.get(
         Uri.parse(
             '${ApiConfig.baseUrl}${ApiConfig.orderUser}?restaurant_id=${widget.restaurantId}'),
         headers: ApiConfig.headers,
       );
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
+      // --- oder_organizations.php ---
+      final responseOrg = await http.get(
+        Uri.parse(
+            '${ApiConfig.baseUrl}oder_organizations.php?restaurant_id=${widget.restaurantId}'),
+        headers: ApiConfig.headers,
+      );
+      double sum = 0;
+      if (responseUser.statusCode == 200) {
+        final data = jsonDecode(responseUser.body);
         if (data['success'] == true && data['data'] is List) {
-          double sum = 0;
           for (final order in data['data']) {
             final orderInfo = order['order_info'] ?? {};
             final status = orderInfo['status'];
@@ -203,22 +210,31 @@ class _HomeRestaurantScreenState extends State<HomeRestaurantScreen> {
               sum += priceSpecial * qty;
             }
           }
-          setState(() {
-            _totalIncome = sum;
-            _isLoadingIncome = false;
-          });
-        } else {
-          setState(() {
-            _totalIncome = 0;
-            _isLoadingIncome = false;
-          });
         }
-      } else {
-        setState(() {
-          _totalIncome = 0;
-          _isLoadingIncome = false;
-        });
       }
+      if (responseOrg.statusCode == 200) {
+        final data = jsonDecode(responseOrg.body);
+        if (data['success'] == true && data['data'] is List) {
+          for (final order in data['data']) {
+            final orderInfo = order['order_info'] ?? {};
+            final status = orderInfo['status'];
+            if (status == 3 || status == '3') {
+              final post = order['post'] ?? {};
+              final priceSpecial =
+                  double.tryParse(post['price_special']?.toString() ?? '0') ??
+                      0;
+              final qty =
+                  int.tryParse(orderInfo['post_quantity']?.toString() ?? '1') ??
+                      1;
+              sum += priceSpecial * qty;
+            }
+          }
+        }
+      }
+      setState(() {
+        _totalIncome = sum;
+        _isLoadingIncome = false;
+      });
     } catch (e) {
       setState(() {
         _totalIncome = 0;
@@ -232,15 +248,22 @@ class _HomeRestaurantScreenState extends State<HomeRestaurantScreen> {
       _isLoadingSavedWaste = true;
     });
     try {
-      final response = await http.get(
+      // --- order_user.php ---
+      final responseUser = await http.get(
         Uri.parse(
             '${ApiConfig.baseUrl}${ApiConfig.orderUser}?restaurant_id=${widget.restaurantId}'),
         headers: ApiConfig.headers,
       );
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
+      // --- oder_organizations.php ---
+      final responseOrg = await http.get(
+        Uri.parse(
+            '${ApiConfig.baseUrl}oder_organizations.php?restaurant_id=${widget.restaurantId}'),
+        headers: ApiConfig.headers,
+      );
+      double sum = 0;
+      if (responseUser.statusCode == 200) {
+        final data = jsonDecode(responseUser.body);
         if (data['success'] == true && data['data'] is List) {
-          double sum = 0;
           for (final order in data['data']) {
             final orderInfo = order['order_info'] ?? {};
             final status = orderInfo['status'];
@@ -254,22 +277,30 @@ class _HomeRestaurantScreenState extends State<HomeRestaurantScreen> {
               sum += savedWaste * qty;
             }
           }
-          setState(() {
-            _totalSavedWaste = sum;
-            _isLoadingSavedWaste = false;
-          });
-        } else {
-          setState(() {
-            _totalSavedWaste = 0;
-            _isLoadingSavedWaste = false;
-          });
         }
-      } else {
-        setState(() {
-          _totalSavedWaste = 0;
-          _isLoadingSavedWaste = false;
-        });
       }
+      if (responseOrg.statusCode == 200) {
+        final data = jsonDecode(responseOrg.body);
+        if (data['success'] == true && data['data'] is List) {
+          for (final order in data['data']) {
+            final orderInfo = order['order_info'] ?? {};
+            final status = orderInfo['status'];
+            if (status == 3 || status == '3') {
+              final post = order['post'] ?? {};
+              final savedWaste =
+                  double.tryParse(post['saved_waste']?.toString() ?? '0') ?? 0;
+              final qty =
+                  int.tryParse(orderInfo['post_quantity']?.toString() ?? '1') ??
+                      1;
+              sum += savedWaste * qty;
+            }
+          }
+        }
+      }
+      setState(() {
+        _totalSavedWaste = sum;
+        _isLoadingSavedWaste = false;
+      });
     } catch (e) {
       setState(() {
         _totalSavedWaste = 0;

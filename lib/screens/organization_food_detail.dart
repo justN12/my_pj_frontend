@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'organization_food.dart';
+import 'basket_organization.dart';
 import 'reataurant_foods_org.dart';
 import '../config/api_config.dart';
+import 'oder_organization_detail.dart';
 import 'package:flutter/material.dart';
 import 'chat_organization_detail.dart';
 import 'package:http/http.dart' as http;
@@ -11,11 +13,14 @@ class OrganizationFoodDetailScreen extends StatefulWidget {
   final Map<String, dynamic> foodPost;
   final String organizationId;
   final String email;
+  final VoidCallback? onCartChanged; // เพิ่ม callback
+
   const OrganizationFoodDetailScreen({
     Key? key,
     required this.foodPost,
     required this.organizationId,
     required this.email,
+    this.onCartChanged, // เพิ่ม callback
   }) : super(key: key);
 
   @override
@@ -32,12 +37,38 @@ class _OrganizationFoodDetailScreenState
   PageController _pageController = PageController();
   GoogleMapController? _mapController;
   Set<Marker> _markers = {};
+  int _cartQuantity = 1;
+  int _cartCount = 0;
 
   @override
   void initState() {
     super.initState();
     _initializeAnimations();
     _createMarker();
+    _fetchCartCount();
+  }
+
+  Future<void> _fetchCartCount() async {
+    try {
+      final response = await http.get(
+        Uri.parse(
+            '${ApiConfig.baseUrl}basket_organization.php?organizations_id=${widget.organizationId}'),
+        headers: ApiConfig.headers,
+      );
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        int totalQty = 0;
+        if (data is Map && data.containsKey('data') && data['data'] is List) {
+          for (final item in data['data']) {
+            final qty = item['food_quantity'];
+            totalQty += qty is int ? qty : int.tryParse(qty.toString()) ?? 0;
+          }
+        }
+        setState(() {
+          _cartCount = totalQty;
+        });
+      }
+    } catch (_) {}
   }
 
   void _initializeAnimations() {
@@ -350,35 +381,127 @@ class _OrganizationFoodDetailScreenState
                           if (!isClosed) ...[
                             _buildRecommendationSection(),
                             _buildLocationSection(),
-                            // ปุ่มส่งคำขอ
+                            // ปุ่มเพิ่มลงตะกร้า + ตะกร้า
                             Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 24, vertical: 12),
-                              child: SizedBox(
-                                width: double.infinity,
-                                child: ElevatedButton(
-                                  onPressed: () {
-                                    _showRequestBottomSheet();
-                                  },
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.black,
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 18),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(24),
+                              padding: const EdgeInsets.all(24),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: ElevatedButton(
+                                      onPressed: () {
+                                        _showCartBottomSheet();
+                                      },
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color.fromARGB(
+                                            255, 16, 163, 13),
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 16),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                        ),
+                                        elevation: 4,
+                                      ),
+                                      child: Text(
+                                        'เพิ่มลงตะกร้า',
+                                        style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
                                     ),
-                                    elevation: 2,
                                   ),
-                                  child: const Text(
-                                    'ส่งคำขอ',
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 1.2,
+                                  const SizedBox(width: 16),
+                                  Container(
+                                    margin: const EdgeInsets.symmetric(
+                                        horizontal: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(12),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color:
+                                              Colors.orange.withOpacity(0.12),
+                                          blurRadius: 5,
+                                          offset: const Offset(0, 1),
+                                        ),
+                                      ],
+                                      border: Border.all(
+                                        color: Colors.orange.withOpacity(0.12),
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Stack(
+                                      children: [
+                                        IconButton(
+                                          icon: const Icon(
+                                              Icons.shopping_bag_outlined,
+                                              color: Color(0xFFFF6B6B),
+                                              size: 22),
+                                          padding: const EdgeInsets.all(6),
+                                          constraints: const BoxConstraints(),
+                                          onPressed: () async {
+                                            await Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (context) =>
+                                                    BasketOrganizationScreen(
+                                                  organizationId:
+                                                      widget.organizationId,
+                                                ),
+                                              ),
+                                            );
+                                            _fetchCartCount();
+                                          },
+                                        ),
+                                        if (_cartCount > 0)
+                                          Positioned(
+                                            right: 2,
+                                            top: 2,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 3,
+                                                      vertical: 1),
+                                              decoration: BoxDecoration(
+                                                gradient: LinearGradient(
+                                                  colors: [
+                                                    Colors.red,
+                                                    Colors.orange.shade400
+                                                  ],
+                                                  begin: Alignment.topLeft,
+                                                  end: Alignment.bottomRight,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.red
+                                                        .withOpacity(0.3),
+                                                    blurRadius: 2,
+                                                    offset: const Offset(0, 1),
+                                                  ),
+                                                ],
+                                                border: Border.all(
+                                                    color: Colors.white,
+                                                    width: 1),
+                                              ),
+                                              child: Text(
+                                                _cartCount.toString(),
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 8,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                                textAlign: TextAlign.center,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
-                                ),
+                                ],
                               ),
                             ),
                           ],
@@ -417,7 +540,7 @@ class _OrganizationFoodDetailScreenState
         ),
         child: IconButton(
           icon: Icon(Icons.arrow_back_ios_new, color: Colors.grey[700]),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.pop(context), // กลับไปหน้าก่อนหน้า
         ),
       ),
       flexibleSpace: FlexibleSpaceBar(
@@ -1310,6 +1433,46 @@ class _OrganizationFoodDetailScreenState
         },
       );
       if (response.statusCode == 201 || response.statusCode == 200) {
+        // --- ดึง order ล่าสุดจาก backend แล้วไปหน้า OderOrganizationDetailScreen ---
+        int? orderOrgId;
+        try {
+          final jsonResp = json.decode(response.body);
+          if (jsonResp is Map &&
+              jsonResp.containsKey('order_organizations_id')) {
+            orderOrgId = jsonResp['order_organizations_id'] is int
+                ? jsonResp['order_organizations_id']
+                : int.tryParse(jsonResp['order_organizations_id'].toString());
+          }
+        } catch (_) {}
+        if (orderOrgId != null) {
+          // ดึงข้อมูล order ล่าสุด
+          final orderResp = await http.get(
+            Uri.parse(
+                '${ApiConfig.baseUrl}/oder_organizations.php?order_organizations_id=$orderOrgId'),
+            headers: {'Content-Type': 'application/json'},
+          );
+          if (orderResp.statusCode == 200) {
+            final orderJson = json.decode(orderResp.body);
+            if (orderJson is Map &&
+                orderJson['data'] is List &&
+                orderJson['data'].isNotEmpty) {
+              final orderData = orderJson['data'][0];
+              if (mounted) {
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(
+                    builder: (_) => OderOrganizationDetailScreen(
+                      order: orderData,
+                      organizationId: widget.organizationId,
+                      email: widget.email,
+                    ),
+                  ),
+                );
+                return;
+              }
+            }
+          }
+        }
+        // fallback: แสดง dialog เดิม
         String message = 'ส่งคำขอสำเร็จ';
         try {
           final jsonResp = json.decode(response.body);
@@ -1369,6 +1532,361 @@ class _OrganizationFoodDetailScreenState
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showCartBottomSheet() {
+    final maxQuantity = widget.foodPost['post_quantity'] ?? 0;
+    showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (context) => StatefulBuilder(
+              builder: (context, setModalState) => Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                ),
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.of(context).viewInsets.bottom,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // รูปภาพและชื่ออาหาร
+                      Row(
+                        children: [
+                          Container(
+                            width: 80,
+                            height: 80,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              color: Colors.grey[200],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: _getImageUrls().isNotEmpty &&
+                                      _getImageUrls()[0].isNotEmpty
+                                  ? Image.network(
+                                      _getImageUrls()[0],
+                                      fit: BoxFit.cover,
+                                      errorBuilder:
+                                          (context, error, stackTrace) => Icon(
+                                              Icons.fastfood,
+                                              color: Colors.grey,
+                                              size: 32),
+                                    )
+                                  : Icon(Icons.fastfood,
+                                      color: Colors.grey, size: 32),
+                            ),
+                          ),
+                          SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.foodPost['post_name'] ??
+                                      'ไม่ได้ระบุชื่ออาหาร',
+                                  style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  'จากร้าน ${widget.foodPost['restaurant']?['restaurants_name'] ?? ''}',
+                                  style: TextStyle(
+                                      fontSize: 12, color: Colors.grey[600]),
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  'เหลือ ${widget.foodPost['post_quantity'] ?? 0} ชิ้น',
+                                  style: TextStyle(
+                                      fontSize: 12, color: Colors.orange[600]),
+                                ),
+                              ],
+                            ),
+                          ),
+                          // ราคาแสดงด้านขวา
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (widget.foodPost['price_normal'] > 0 &&
+                                  widget.foodPost['price_normal'] !=
+                                      widget.foodPost['price_special'])
+                                Text(
+                                  '฿${widget.foodPost['price_normal']}',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: Colors.grey[400],
+                                    decoration: TextDecoration.lineThrough,
+                                  ),
+                                ),
+                              Text(
+                                widget.foodPost['price_special'] == 0
+                                    ? 'ฟรี'
+                                    : '฿${widget.foodPost['price_special']}',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.orange,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: 24),
+                      // จำนวน
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('จำนวน',
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600)),
+                              Text('เหลือ $maxQuantity ชิ้น',
+                                  style: TextStyle(
+                                      fontSize: 12, color: Colors.orange[600])),
+                            ],
+                          ),
+                          Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  border: Border.all(color: Colors.grey[300]!),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: IconButton(
+                                  onPressed: () {
+                                    if (_cartQuantity > 1) {
+                                      setModalState(() {
+                                        _cartQuantity--;
+                                      });
+                                    }
+                                  },
+                                  icon: Icon(Icons.remove, size: 20),
+                                  padding: EdgeInsets.zero,
+                                ),
+                              ),
+                              Container(
+                                margin: EdgeInsets.symmetric(horizontal: 20),
+                                child: Text(
+                                  _cartQuantity.toString(),
+                                  style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: _cartQuantity >= maxQuantity
+                                      ? Colors.grey
+                                      : Colors.orange,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: IconButton(
+                                  onPressed: _cartQuantity >= maxQuantity
+                                      ? null
+                                      : () {
+                                          setModalState(() {
+                                            _cartQuantity++;
+                                          });
+                                        },
+                                  icon: Icon(Icons.add,
+                                      size: 20, color: Colors.white),
+                                  padding: EdgeInsets.zero,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: 24),
+                      // ราคารวม
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('ราคารวม',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                          Text(
+                            widget.foodPost['price_special'] == 0
+                                ? 'ฟรี'
+                                : '฿${(widget.foodPost['price_special'] * _cartQuantity).toStringAsFixed(0)}',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: const Color.fromARGB(255, 12, 173, 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: 24),
+                      // ปุ่มเพิ่มลงตะกร้า
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: _cartQuantity > maxQuantity
+                              ? null
+                              : () async {
+                                  Navigator.pop(context);
+                                  await _addToBasketOrganization();
+                                },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _cartQuantity > maxQuantity
+                                ? Colors.grey
+                                : Colors.orange,
+                            foregroundColor: Colors.white,
+                            padding: EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: Text(
+                            _cartQuantity > maxQuantity
+                                ? 'จำนวนเกินขีดจำกัด'
+                                : 'เพิ่มลงตะกร้า $_cartQuantity ชิ้น',
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ));
+  }
+
+  Future<void> _addToBasketOrganization() async {
+    final url = '${ApiConfig.baseUrl}basket_organization_add.php';
+    final postId = widget.foodPost['post_id']?.toString() ?? '';
+    final organizationId = widget.organizationId;
+    final foodQuantity = _cartQuantity.toString();
+
+    try {
+      final response = await http.post(
+        Uri.parse(url),
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: {
+          'organizations_id': organizationId,
+          'post_id': postId,
+          'food_quantity': foodQuantity,
+        },
+      );
+
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        String message = 'เพิ่มลงตะกร้าองค์กรสำเร็จ';
+        try {
+          final jsonResp = json.decode(response.body);
+          if (jsonResp is Map && jsonResp.containsKey('message')) {
+            message = jsonResp['message'].toString();
+          }
+        } catch (_) {}
+        // ไม่ต้องลด widget.foodPost['post_quantity'] ในหน้ารายละเอียดนี้
+        _showCartSuccessDialog(message);
+        await _fetchCartCount();
+        setState(() {});
+        if (widget.onCartChanged != null) {
+          widget.onCartChanged!();
+        }
+      } else {
+        String errorMessage = 'เกิดข้อผิดพลาดในการเพิ่มลงตะกร้าองค์กร';
+        try {
+          final jsonResp = json.decode(response.body);
+          if (jsonResp is Map && jsonResp.containsKey('message')) {
+            errorMessage = jsonResp['message'].toString();
+          }
+        } catch (_) {
+          errorMessage += '\n${response.body}';
+        }
+        _showCartSuccessDialog(errorMessage);
+      }
+    } catch (e) {
+      _showCartSuccessDialog('เกิดข้อผิดพลาดในการเชื่อมต่อ\n$e');
+    }
+  }
+
+  void _showCartSuccessDialog(String message) {
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          backgroundColor: const Color(0xFFF8ECE7),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.check_circle, color: Colors.green, size: 64),
+              const SizedBox(height: 16),
+              Text(
+                message,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    Navigator.of(context).pop();
+                    final result = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => BasketOrganizationScreen(
+                          organizationId: widget.organizationId,
+                          onCartChanged: () async {
+                            await _fetchCartCount();
+                            setState(() {});
+                          },
+                        ),
+                      ),
+                    );
+                    await _fetchCartCount();
+                    setState(() {});
+                  },
+                  label: const Text(
+                    'ตกลง',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  icon: const Icon(Icons.shopping_bag_outlined,
+                      color: Colors.white),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
               ),

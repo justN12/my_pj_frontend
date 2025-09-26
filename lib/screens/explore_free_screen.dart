@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'basket.dart';
 import 'dart:convert';
 import 'home_screen.dart';
 import 'chat_screen.dart';
@@ -211,6 +212,13 @@ class _ExploreFreeScreenState extends State<ExploreFreeScreen>
 
     // กรองอาหารที่หมดอายุออก
     filteredPosts = filteredPosts.where((post) {
+      // --- กรองตาม status_id และ block_user_id ---
+      final restaurant = post['restaurant'];
+      final statusId = restaurant?['status_id'];
+      final blockUserId = restaurant?['block_user_id'];
+      if (statusId == 0 || statusId == 2 || statusId == 3) return false;
+      if (blockUserId == 1) return false;
+
       final expirationDateStr = post['expiration_date']?.toString();
       if (expirationDateStr == null || expirationDateStr.isEmpty) return true;
       try {
@@ -261,6 +269,14 @@ class _ExploreFreeScreenState extends State<ExploreFreeScreen>
     }
 
     return filteredPosts;
+  }
+
+  int get _cartCount {
+    final state = _userNotiKey.currentState;
+    if (state != null && state is UserNotiState) {
+      return state.cartCount;
+    }
+    return 0;
   }
 
   @override
@@ -367,24 +383,93 @@ class _ExploreFreeScreenState extends State<ExploreFreeScreen>
               opacity: _fadeAnimation!,
               child: SlideTransition(
                 position: _slideAnimation!,
-                child: RefreshIndicator(
-                  onRefresh: _fetchFoodPosts,
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 28),
-                        _buildWelcomeSection(),
-                        const SizedBox(height: 32),
-                        _buildSearchSection(),
-                        const SizedBox(height: 24),
-                        _buildCategoriesSection(),
-                        const SizedBox(height: 32),
-                        _buildFoodGridSection(),
-                        const SizedBox(height: 120),
-                      ],
+                child: Stack(
+                  children: [
+                    RefreshIndicator(
+                      onRefresh: _fetchFoodPosts,
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 28),
+                            _buildWelcomeSection(),
+                            const SizedBox(height: 32),
+                            _buildSearchSection(),
+                            const SizedBox(height: 24),
+                            _buildCategoriesSection(),
+                            const SizedBox(height: 32),
+                            _buildFoodGridSection(),
+                            const SizedBox(height: 120),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
+                    // Floating cart button
+                    if (_cartCount > 0)
+                      Positioned(
+                        bottom: 32,
+                        right: 24,
+                        child: GestureDetector(
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => BasketScreen(
+                                  userId: widget.userId,
+                                ),
+                              ),
+                            );
+                            _refreshCartCount();
+                            setState(() {});
+                          },
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                width: 64,
+                                height: 64,
+                                decoration: BoxDecoration(
+                                  color: Colors.green,
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.green.withOpacity(0.25),
+                                      blurRadius: 12,
+                                      offset: Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: Icon(Icons.shopping_cart_outlined,
+                                    color: Colors.white, size: 32),
+                              ),
+                              // Badge ซ้อนทับมุมขวาบน
+                              Positioned(
+                                top: -2,
+                                right: -2,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                        color: Colors.white, width: 2),
+                                  ),
+                                  child: Text(
+                                    _cartCount.toString(),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             )

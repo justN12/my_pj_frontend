@@ -102,6 +102,162 @@ class _OderRestaurantDetailScreenState
     });
   }
 
+  bool _isPickUpTimePassed(String pickUpTime) {
+    if (pickUpTime.isEmpty || pickUpTime.length < 16) return false;
+    try {
+      DateTime pickUpDt;
+      if (pickUpTime.contains('-')) {
+        pickUpDt = DateTime.parse(pickUpTime);
+      } else {
+        final parts = pickUpTime.split(' ');
+        final dateParts = parts[0].split('/');
+        final timeParts =
+            parts.length > 1 ? parts[1].split(':') : ['00', '00', '00'];
+        pickUpDt = DateTime(
+          int.parse(dateParts[2]),
+          int.parse(dateParts[1]),
+          int.parse(dateParts[0]),
+          int.parse(timeParts[0]),
+          int.parse(timeParts[1]),
+          timeParts.length > 2 ? int.parse(timeParts[2]) : 0,
+        );
+      }
+      return DateTime.now().isAfter(pickUpDt);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _updateStatusNotReceived({required bool isOrg}) async {
+    bool allSuccess = true;
+    String errorMessage = '';
+    for (final order in ordersGroup) {
+      final id = isOrg
+          ? order['order_organizations_id']?.toString() ?? ''
+          : order['order_user_id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+
+      // --- รีสต็อก post_quantity กลับคืน ---
+      final post = order['post'] ?? {};
+      final postId = post['post_id']?.toString() ?? '';
+      final orderQuantity = int.tryParse(
+              order['order_info']?['post_quantity']?.toString() ?? '1') ??
+          1;
+      if (postId.isNotEmpty) {
+        final postUrl =
+            '${ApiConfig.baseUrl}${ApiConfig.getRestaurantPosts}?post_id=$postId';
+        final postRes =
+            await http.get(Uri.parse(postUrl), headers: ApiConfig.headers);
+        if (postRes.statusCode == 200) {
+          final postData = postRes.body.isNotEmpty ? postRes.body : '{}';
+          final postJson = postData.startsWith('{') ? jsonDecode(postData) : {};
+          if (postJson is Map &&
+              postJson['data'] is List &&
+              postJson['data'].isNotEmpty) {
+            final postDetail = postJson['data'][0];
+            final currentQuantity =
+                int.tryParse(postDetail['post_quantity']?.toString() ?? '0') ??
+                    0;
+            final newQuantity = currentQuantity + orderQuantity;
+            final updateUrl =
+                '${ApiConfig.baseUrl}${ApiConfig.getRestaurantPosts}';
+            await http.post(
+              Uri.parse(updateUrl),
+              headers: ApiConfig.headers,
+              body: jsonEncode({
+                "post_id": int.tryParse(postId) ?? postId,
+                "post_quantity": newQuantity,
+                "_method": "PUT"
+              }),
+            );
+          }
+        }
+      }
+
+      // --- อัพเดตสถานะไม่เข้ารับอาหาร ---
+      final url = isOrg
+          ? '${ApiConfig.baseUrl}/oder_organizations.php'
+          : '${ApiConfig.baseUrl}/order_user.php';
+      final response = await http.post(
+        Uri.parse(url),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          isOrg ? "order_organizations_id" : "order_user_id":
+              int.tryParse(id) ?? id,
+          "status": 4,
+          "_method": "PUT"
+        }),
+      );
+      if (response.statusCode != 200) {
+        allSuccess = false;
+        errorMessage = 'เกิดข้อผิดพลาด';
+        break;
+      }
+      try {
+        final responseData = jsonDecode(response.body);
+        if (responseData['success'] != true) {
+          allSuccess = false;
+          errorMessage = responseData['message'] ?? 'เกิดข้อผิดพลาด';
+          break;
+        }
+      } catch (e) {
+        allSuccess = false;
+        errorMessage = 'เกิดข้อผิดพลาดในการประมวลผลข้อมูล';
+        break;
+      }
+    }
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 16),
+            Text(
+              allSuccess
+                  ? 'อัพเดตสถานะเป็นไม่เข้ารับอาหารและรีสต็อกแล้ว'
+                  : errorMessage,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: Colors.black,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(context, rootNavigator: true).pop();
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(
+                      builder: (context) => OderRestaurantScreen(
+                        restaurantId: widget.restaurantId,
+                        email: widget.email,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('ตกลง',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (isLoading) {
@@ -1091,25 +1247,24 @@ class _OderRestaurantDetailScreenState
                                         bool allSuccess = true;
                                         String nowDateTime = DateTime.now()
                                             .toString()
-                                            .substring(
-                                                0, 19); // yyyy-MM-dd HH:mm:ss
+                                            .substring(0, 19);
                                         for (final order in ordersGroup) {
-                                          final orderUserId =
-                                              order['order_user_id']
+                                          final orderOrgId =
+                                              order['order_organizations_id']
                                                       ?.toString() ??
                                                   '';
-                                          if (orderUserId.isEmpty) continue;
+                                          if (orderOrgId.isEmpty) continue;
                                           final url =
-                                              '${ApiConfig.baseUrl}/order_user.php';
+                                              '${ApiConfig.baseUrl}/oder_organizations.php';
                                           final response = await http.post(
                                             Uri.parse(url),
                                             headers: {
                                               "Content-Type": "application/json"
                                             },
                                             body: jsonEncode({
-                                              "order_user_id":
-                                                  int.tryParse(orderUserId) ??
-                                                      orderUserId,
+                                              "order_organizations_id":
+                                                  int.tryParse(orderOrgId) ??
+                                                      orderOrgId,
                                               "status": 3,
                                               "status_cp": 1,
                                               "oder_complete_date": nowDateTime,
@@ -1221,6 +1376,36 @@ class _OderRestaurantDetailScreenState
                                   ),
                                 ],
                               ),
+                              // ปุ่ม "ไม่เข้ารับอาหาร" เฉพาะเมื่อเลยเวลาที่เข้ารับ
+                              if (_isPickUpTimePassed(pickUpTime))
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: ElevatedButton(
+                                          onPressed: () async {
+                                            await _updateStatusNotReceived(
+                                                isOrg: true);
+                                          },
+                                          child: const Text('ไม่เข้ารับอาหาร',
+                                              style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.bold)),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: Colors.red[700],
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 14),
+                                            shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(12)),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                             ],
                             // แสดงหมายเหตุเมื่อถูกยกเลิก
                             if ((status == 2 || status == '2') &&
@@ -2078,7 +2263,7 @@ class _OderRestaurantDetailScreenState
                                 Expanded(
                                   child: ElevatedButton(
                                     onPressed: () async {
-                                      // ยกเลิกคำสั่งซื้อ/คำขอของผู้ใช้ (อัพเดต status = 2)
+                                      // ยกเลิกคำขอขององค์กร (อัพเดต status = 2)
                                       String cancelNote = '';
                                       await showDialog(
                                         context: context,
@@ -2122,22 +2307,22 @@ class _OderRestaurantDetailScreenState
                                       if (cancelNote.trim().isEmpty) return;
                                       bool allSuccess = true;
                                       for (final order in ordersGroup) {
-                                        final orderUserId =
-                                            order['order_user_id']
+                                        final orderOrgId =
+                                            order['order_organizations_id']
                                                     ?.toString() ??
                                                 '';
-                                        if (orderUserId.isEmpty) continue;
+                                        if (orderOrgId.isEmpty) continue;
                                         final url =
-                                            '${ApiConfig.baseUrl}/order_user.php';
+                                            '${ApiConfig.baseUrl}/oder_organizations.php';
                                         final response = await http.post(
                                           Uri.parse(url),
                                           headers: {
                                             'Content-Type': 'application/json'
                                           },
                                           body: jsonEncode({
-                                            "order_user_id":
-                                                int.tryParse(orderUserId) ??
-                                                    orderUserId,
+                                            "order_organizations_id":
+                                                int.tryParse(orderOrgId) ??
+                                                    orderOrgId,
                                             "status": 2,
                                             "ps": cancelNote,
                                             "_method": "PUT"
@@ -2252,8 +2437,7 @@ class _OderRestaurantDetailScreenState
                                       bool allSuccess = true;
                                       String nowDateTime = DateTime.now()
                                           .toString()
-                                          .substring(
-                                              0, 19); // yyyy-MM-dd HH:mm:ss
+                                          .substring(0, 19);
                                       for (final order in ordersGroup) {
                                         final orderUserId =
                                             order['order_user_id']
@@ -2294,73 +2478,80 @@ class _OderRestaurantDetailScreenState
                                         }
                                       }
                                       showDialog(
-                                        context: context,
-                                        builder: (context) => AlertDialog(
-                                          shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(16)),
-                                          content: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const SizedBox(height: 16),
-                                              Text(
-                                                allSuccess
-                                                    ? 'เสร็จสมบูรณ์แล้ว'
-                                                    : 'เกิดข้อผิดพลาด',
-                                                style: const TextStyle(
-                                                  fontSize: 18,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: Colors.black,
-                                                ),
-                                                textAlign: TextAlign.center,
-                                              ),
-                                              const SizedBox(height: 24),
-                                              SizedBox(
-                                                width: double.infinity,
-                                                child: ElevatedButton(
-                                                  onPressed: () {
-                                                    Navigator.of(context,
-                                                            rootNavigator: true)
-                                                        .pop();
-                                                    Navigator.of(context)
-                                                        .pushReplacement(
-                                                      MaterialPageRoute(
-                                                        builder: (context) =>
-                                                            OderRestaurantScreen(
-                                                          restaurantId: widget
-                                                              .restaurantId,
-                                                          email: widget.email,
+                                          context: context,
+                                          builder: (context) => AlertDialog(
+                                                shape: RoundedRectangleBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            16)),
+                                                content: Column(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    const SizedBox(height: 16),
+                                                    Text(
+                                                      allSuccess
+                                                          ? 'เสร็จสมบูรณ์แล้ว'
+                                                          : 'เกิดข้อผิดพลาด',
+                                                      style: const TextStyle(
+                                                        fontSize: 18,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: Colors.black,
+                                                      ),
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                    ),
+                                                    const SizedBox(height: 24),
+                                                    SizedBox(
+                                                      width: double.infinity,
+                                                      child: ElevatedButton(
+                                                        onPressed: () {
+                                                          Navigator.of(context,
+                                                                  rootNavigator:
+                                                                      true)
+                                                              .pop();
+                                                          Navigator.of(context)
+                                                              .pushReplacement(
+                                                            MaterialPageRoute(
+                                                              builder: (context) =>
+                                                                  OderRestaurantScreen(
+                                                                restaurantId: widget
+                                                                    .restaurantId,
+                                                                email: widget
+                                                                    .email,
+                                                              ),
+                                                            ),
+                                                          );
+                                                        },
+                                                        child: const Text(
+                                                            'ตกลง',
+                                                            style: TextStyle(
+                                                                fontSize: 16,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .bold)),
+                                                        style: ElevatedButton
+                                                            .styleFrom(
+                                                          backgroundColor:
+                                                              Colors.green,
+                                                          foregroundColor:
+                                                              Colors.white,
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                                  vertical: 14),
+                                                          shape: RoundedRectangleBorder(
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          12)),
                                                         ),
                                                       ),
-                                                    );
-                                                  },
-                                                  child: const Text('ตกลง',
-                                                      style: TextStyle(
-                                                          fontSize: 16,
-                                                          fontWeight:
-                                                              FontWeight.bold)),
-                                                  style:
-                                                      ElevatedButton.styleFrom(
-                                                    backgroundColor:
-                                                        Colors.green,
-                                                    foregroundColor:
-                                                        Colors.white,
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                        vertical: 14),
-                                                    shape:
-                                                        RoundedRectangleBorder(
-                                                            borderRadius:
-                                                                BorderRadius
-                                                                    .circular(
-                                                                        12)),
-                                                  ),
+                                                    ),
+                                                  ],
                                                 ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      );
+                                              ));
                                     },
                                     child: const Text('เสร็จสมบูรณ์',
                                         style: TextStyle(
@@ -2379,6 +2570,36 @@ class _OderRestaurantDetailScreenState
                                 ),
                               ],
                             ),
+                            // ปุ่ม "ไม่เข้ารับอาหาร" เฉพาะเมื่อเลยเวลาที่เข้ารับ
+                            if (_isPickUpTimePassed(pickUpTime))
+                              Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: ElevatedButton(
+                                        onPressed: () async {
+                                          await _updateStatusNotReceived(
+                                              isOrg: false);
+                                        },
+                                        child: const Text('ไม่เข้ารับอาหาร',
+                                            style: TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.bold)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.red[700],
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 14),
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(12)),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                           ],
                           // แสดงหมายเหตุเมื่อถูกยกเลิก
                           if ((status == 2 || status == '2') &&

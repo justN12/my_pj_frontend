@@ -27,6 +27,7 @@ class _UserStatementScreenState extends State<UserStatementScreen> {
   int? _selectedMonth;
   int? _selectedYear;
   DateTime _now = DateTime.now();
+  DateTimeRange? _selectedDateRange; // เพิ่มตัวแปรช่วงวันที่
 
   List<String> thaiMonths = [
     'มกราคม',
@@ -53,7 +54,39 @@ class _UserStatementScreenState extends State<UserStatementScreen> {
 
   List<List<Map<String, dynamic>>> get filteredGroups {
     final now = DateTime.now();
-    if (_selectedFilter == 0) {
+    if (_selectedDateRange != null) {
+      // กรองตามช่วงวันที่ที่เลือก
+      return groupedOrders.where((group) {
+        final orderInfo = group.first['order_info'] ?? {};
+        final completeDateStr =
+            orderInfo['oder_complete_date']?.toString() ?? '';
+        DateTime? dt;
+        if (completeDateStr.isNotEmpty) {
+          try {
+            if (completeDateStr.contains('-')) {
+              dt = DateTime.parse(completeDateStr);
+            } else {
+              final parts = completeDateStr.split(' ');
+              final dateParts = parts[0].split('/');
+              final timeParts =
+                  parts.length > 1 ? parts[1].split(':') : ['00', '00', '00'];
+              dt = DateTime(
+                int.parse(dateParts[2]),
+                int.parse(dateParts[1]),
+                int.parse(dateParts[0]),
+                int.parse(timeParts[0]),
+                int.parse(timeParts[1]),
+                timeParts.length > 2 ? int.parse(timeParts[2]) : 0,
+              );
+            }
+          } catch (_) {}
+        }
+        return dt != null &&
+            dt.isAfter(
+                _selectedDateRange!.start.subtract(const Duration(days: 1))) &&
+            dt.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
+      }).toList();
+    } else if (_selectedFilter == 0) {
       // รายวัน: ใช้ oder_complete_date ตรงกับวันที่ปัจจุบัน
       return groupedOrders.where((group) {
         final orderInfo = group.first['order_info'] ?? {};
@@ -251,43 +284,120 @@ class _UserStatementScreenState extends State<UserStatementScreen> {
                     ),
                     borderRadius: BorderRadius.circular(18),
                   ),
-                  child: Row(
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('ประหยัดเงินรวม',
-                                style: TextStyle(
-                                    fontSize: 15,
-                                    color: Colors.white.withOpacity(0.9))),
-                            Text('฿${filteredSavedMoney.toStringAsFixed(0)}',
-                                style: TextStyle(
-                                    fontSize: 22,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 8),
-                            Text('ลดขยะอาหารรวม',
-                                style: TextStyle(
-                                    fontSize: 15,
-                                    color: Colors.white.withOpacity(0.9))),
-                            Text(
-                                '${filteredSavedWaste.toStringAsFixed(2)} กิโลกรัม',
-                                style: TextStyle(
-                                    fontSize: 22,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold)),
-                          ],
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('ประหยัดเงินรวม',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        color: Colors.white.withOpacity(0.9))),
+                                Text(
+                                    '฿${filteredSavedMoney.toStringAsFixed(0)}',
+                                    style: TextStyle(
+                                        fontSize: 22,
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 8),
+                                Text('ลดขยะอาหารรวม',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        color: Colors.white.withOpacity(0.9))),
+                                Text(
+                                    '${filteredSavedWaste.toStringAsFixed(2)} กิโลกรัม',
+                                    style: TextStyle(
+                                        fontSize: 22,
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            children: [
+                              _buildFilterButton(0, 'วันนี้'),
+                              const SizedBox(height: 6),
+                              _buildFilterButton(1, 'รายเดือน'),
+                              const SizedBox(height: 6),
+                              _buildFilterButton(2, 'รายปี'),
+                            ],
+                          ),
+                        ],
+                      ),
+                      // ปุ่มเลือกช่วงวันที่ใน card
+                      const SizedBox(height: 12),
+                      InkWell(
+                        onTap: () async {
+                          final picked = await showDateRangePicker(
+                            context: context,
+                            firstDate: DateTime(DateTime.now().year - 5),
+                            lastDate:
+                                DateTime.now().add(const Duration(days: 1)),
+                            initialDateRange: _selectedDateRange,
+                            builder: (context, child) {
+                              return Theme(
+                                data: ThemeData.light().copyWith(
+                                  colorScheme: const ColorScheme.light(
+                                    primary: Color(0xFF667eea),
+                                    onPrimary: Colors.white,
+                                    surface: Colors.white,
+                                    onSurface: Colors.black,
+                                  ),
+                                ),
+                                child: child!,
+                              );
+                            },
+                          );
+                          if (picked != null) {
+                            setState(() {
+                              _selectedDateRange = picked;
+                              _selectedFilter = -1; // disable filter
+                            });
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          decoration: BoxDecoration(
+                            color: Colors.grey[200],
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                                color: const Color(0xFF667eea), width: 1),
+                          ),
+                          child: Center(
+                            child: Text(
+                              _selectedDateRange == null
+                                  ? 'เลือกช่วงวันที่ - ถึงวันที่'
+                                  : 'ช่วงวันที่: ${_selectedDateRange!.start.day}/${_selectedDateRange!.start.month}/${_selectedDateRange!.start.year} - ${_selectedDateRange!.end.day}/${_selectedDateRange!.end.month}/${_selectedDateRange!.end.year}',
+                              style: TextStyle(
+                                color: const Color(0xFF667eea),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                      Column(
-                        children: [
-                          _buildFilterButton(0, 'รายวัน'),
-                          const SizedBox(height: 6),
-                          _buildFilterButton(1, 'รายเดือน'),
-                          const SizedBox(height: 6),
-                          _buildFilterButton(2, 'รายปี'),
-                        ],
+                    ],
+                  ),
+                ),
+                // เพิ่มบรรทัดนี้: แสดง "ทั้งหมด xx รายการ" มุมขวาใต้การ์ดสรุป
+                Padding(
+                  padding: const EdgeInsets.only(right: 24, top: 4, bottom: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Text(
+                        'ทั้งหมด ${filteredGroups.fold<int>(0, (sum, group) => sum + group.length)} รายการ',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: Colors.grey[700],
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ],
                   ),
@@ -332,7 +442,8 @@ class _UserStatementScreenState extends State<UserStatementScreen> {
   }
 
   Widget _buildFilterButton(int value, String label) {
-    final bool selected = _selectedFilter == value;
+    final bool selected =
+        _selectedFilter == value && _selectedDateRange == null;
     return SizedBox(
       width: 100,
       height: 32,
@@ -402,6 +513,7 @@ class _UserStatementScreenState extends State<UserStatementScreen> {
               _selectedFilter = value;
               _selectedMonth = null;
               _selectedYear = null;
+              _selectedDateRange = null; // reset date range
             });
           }
         },

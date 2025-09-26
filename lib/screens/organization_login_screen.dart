@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'upload_file.dart';
 import 'login_screen.dart';
 import 'reset_password.dart';
 import 'home_organization.dart';
@@ -267,7 +268,74 @@ class _OrganizationLoginScreenState extends State<OrganizationLoginScreen> {
         );
         final data = jsonDecode(response.body);
 
+        print('block_user_id: ${data['block_user_id']}');
+        print('status_id: ${data['status_id']}');
         if (response.statusCode == 200) {
+          // เช็ค block_user_id
+          if (data['block_user_id']?.toString() == '1') {
+            AwesomeDialog(
+              context: context,
+              dialogType: DialogType.error,
+              animType: AnimType.scale,
+              title: 'บัญชีถูกบล็อก',
+              desc: 'บัญชีของคุณถูกบล็อก ไม่สามารถเข้าสู่ระบบได้',
+              btnOkOnPress: () {},
+            ).show();
+            return;
+          }
+          // เช็ค status_id == 0
+          if (data['status_id']?.toString() == '0') {
+            AwesomeDialog(
+              context: context,
+              dialogType: DialogType.info,
+              animType: AnimType.scale,
+              title: 'รออนุมัติ',
+              desc: 'บัญชีของคุณอยู่ระหว่างการพิจารณา กรุณารอการอนุมัติจากระบบ',
+              btnOkOnPress: () {},
+            ).show();
+            return;
+          }
+          // เช็ค status_id == 2
+          if (data['status_id']?.toString() == '2') {
+            AwesomeDialog(
+              context: context,
+              dialogType: DialogType.error,
+              animType: AnimType.scale,
+              title: 'บัญชีไม่อนุมัติ',
+              desc: 'บัญชีของคุณยังไม่ได้รับการอนุมัติ ไม่สามารถเข้าสู่ระบบได้',
+              btnOkOnPress: () {},
+            ).show();
+            return;
+          }
+          // เช็ค status_id == 3
+          if (data['status_id']?.toString() == '3') {
+            AwesomeDialog(
+              context: context,
+              dialogType: DialogType.warning,
+              animType: AnimType.scale,
+              title: 'เอกสารไม่ถูกต้อง',
+              desc:
+                  'บัญชีของคุณไม่อนุมัติเนื่องจากเอกสารไม่ถูกต้อง กรุณาอัปโหลดเอกสารใหม่',
+              btnOk: ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(context); // ปิด dialog
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => UploadFileScreen(
+                        userType: 'organization',
+                        userId: data['organization_id'].toString(),
+                        email: _emailController.text,
+                        name: data['organizations_name'] ?? '',
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('อัปโหลดเอกสารใหม่'),
+              ),
+            ).show();
+            return;
+          }
           // Save login info
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString('user_type', 'organization');

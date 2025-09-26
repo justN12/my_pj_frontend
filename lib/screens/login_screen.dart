@@ -38,7 +38,22 @@ class _LoginScreenState extends State<LoginScreen> {
 
       final data = json.decode(response.body);
 
+      // เพิ่มการเช็ค block_user_id
+      print('block_user_id: ${data['block_user_id']}');
+
       if (response.statusCode == 200) {
+        if (data['block_user_id']?.toString() == '1') {
+          if (!context.mounted) return;
+          AwesomeDialog(
+            context: context,
+            dialogType: DialogType.error,
+            animType: AnimType.scale,
+            title: 'บัญชีถูกบล็อก',
+            desc: 'บัญชีของคุณถูกบล็อก ไม่สามารถเข้าสู่ระบบได้',
+            btnOkOnPress: () {},
+          ).show();
+          return;
+        }
         if (!context.mounted) return;
 
         // Save login info

@@ -22,11 +22,14 @@ class UserNoti extends StatefulWidget {
   static String? _lastUserId;
   static UserNotiState? _lastState;
 
-  static void refreshCartCountForUser(String userId) {
+  static Future<void> refreshCartCountForUser(String userId) async {
     if (_lastUserId == userId && _lastState != null) {
-      _lastState!.refreshCartCount();
+      await _lastState!.refreshCartCount();
     }
   }
+
+  // เพิ่ม getter สำหรับจำนวนในตะกร้า
+  static int get cartCount => _lastState?.cartCount ?? 0;
 }
 
 class UserNotiState extends State<UserNoti> {

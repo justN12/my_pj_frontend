@@ -1,6 +1,8 @@
 import 'restaurent_map.dart';
+import 'oder_organization.dart';
 import '../config/api_config.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 class OderOrganizationDetailScreen extends StatelessWidget {
   final Map<String, dynamic> order;
@@ -81,6 +83,12 @@ class OderOrganizationDetailScreen extends StatelessWidget {
         backgroundColor: Colors.white,
         foregroundColor: Colors.black,
         elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios, color: Colors.black),
+          onPressed: () {
+            Navigator.of(context).pop();
+          },
+        ),
       ),
       body: SingleChildScrollView(
         child: Padding(
@@ -448,6 +456,118 @@ class OderOrganizationDetailScreen extends StatelessWidget {
                                       fontSize: 15,
                                       fontWeight: FontWeight.bold),
                                   textAlign: TextAlign.right),
+                            ),
+                          ),
+                        // เพิ่มปุ่มยกเลิกคำขอเมื่อ status == 0
+                        if (status == 0)
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              onPressed: () async {
+                                // ลบทุก order ใน ordersGroup (DELETE)
+                                bool allSuccess = true;
+                                for (final o in ordersGroup) {
+                                  final orderOrgId =
+                                      o['order_organizations_id']?.toString() ??
+                                          '';
+                                  if (orderOrgId.isEmpty) continue;
+                                  final url =
+                                      '${ApiConfig.baseUrl}/oder_organizations.php';
+                                  final response = await http.post(
+                                    Uri.parse(url),
+                                    headers: {
+                                      'Content-Type': 'application/json'
+                                    },
+                                    body:
+                                        '{"order_organizations_id":$orderOrgId,"_method":"DELETE"}',
+                                  );
+                                  if (response.statusCode != 200) {
+                                    allSuccess = false;
+                                  }
+                                }
+                                showDialog(
+                                  context: context,
+                                  builder: (context) => AlertDialog(
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    content: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const SizedBox(height: 16),
+                                        Text(
+                                          allSuccess
+                                              ? 'ยกเลิกคำขอแล้ว'
+                                              : 'เกิดข้อผิดพลาดในการยกเลิกบางรายการ',
+                                          style: const TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.black,
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                        const SizedBox(height: 24),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: ElevatedButton(
+                                            onPressed: () {
+                                              Navigator.of(context,
+                                                      rootNavigator: true)
+                                                  .pop();
+                                              Navigator.of(context)
+                                                  .pushAndRemoveUntil(
+                                                MaterialPageRoute(
+                                                  builder: (context) =>
+                                                      OderOrganizationScreen(
+                                                    organizationId:
+                                                        organizationId,
+                                                    email: email,
+                                                  ),
+                                                ),
+                                                (route) => false,
+                                              );
+                                            },
+                                            child: const Text(
+                                              'ตกลง',
+                                              style: TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: Colors.green,
+                                              foregroundColor: Colors.white,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 14),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.red[600],
+                                foregroundColor: Colors.white,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: const Text(
+                                'ยกเลิกคำขอ',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ),
                           ),
                       ],

@@ -1,5 +1,5 @@
 class ApiConfig {
-  static const String baseUrl = "http://10.2.245.144/project/";
+  static const String baseUrl = "http://10.10.52.83/project/";
 
   static const String register = "register_user.php";
   static const String login = "user_login.php";

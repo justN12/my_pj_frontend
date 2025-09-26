@@ -28,6 +28,7 @@ class _RestaurantStatementScreenState extends State<RestaurantStatementScreen> {
   int? _selectedMonth;
   int? _selectedYear;
   DateTime _now = DateTime.now();
+  DateTimeRange? _selectedDateRange; // เพิ่มตัวแปรช่วงวันที่
 
   List<String> thaiMonths = [
     'มกราคม',
@@ -56,59 +57,58 @@ class _RestaurantStatementScreenState extends State<RestaurantStatementScreen> {
       isLoading = true;
     });
     try {
-      final url = Uri.parse(
+      // --- ดึง order_user.php ---
+      final urlUser = Uri.parse(
           '${ApiConfig.baseUrl}${ApiConfig.orderUser}?restaurant_id=${widget.restaurantId}');
-      final response = await http.get(url, headers: ApiConfig.headers);
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
+      final responseUser = await http.get(urlUser, headers: ApiConfig.headers);
+
+      // --- ดึง oder_organizations.php ---
+      final urlOrg = Uri.parse(
+          '${ApiConfig.baseUrl}oder_organizations.php?restaurant_id=${widget.restaurantId}');
+      final responseOrg = await http.get(urlOrg, headers: ApiConfig.headers);
+
+      List<dynamic> rawOrders = [];
+      if (responseUser.statusCode == 200) {
+        final data = json.decode(responseUser.body);
         if (data['success'] == true && data['data'] is List) {
-          final List<dynamic> rawOrders = data['data'];
-          double income = 0;
-          double savedWaste = 0;
-          Map<String, List<Map<String, dynamic>>> grouped = {};
-          for (final order in rawOrders) {
-            final orderInfo = order['order_info'] ?? {};
-            final post = order['post'] ?? {};
-            final status = orderInfo['status'];
-            if (status == 3 || status == '3') {
-              final orderNb = orderInfo['order_nb']?.toString() ?? '';
-              if (orderNb.isNotEmpty) {
-                grouped.putIfAbsent(orderNb, () => []).add(order);
-              }
-              final priceSpecial =
-                  double.tryParse(post['price_special']?.toString() ?? '0') ??
-                      0;
-              final qty =
-                  int.tryParse(orderInfo['post_quantity']?.toString() ?? '1') ??
-                      1;
-              final savedWasteVal =
-                  double.tryParse(post['saved_waste']?.toString() ?? '0') ?? 0;
-              income += priceSpecial * qty;
-              savedWaste += savedWasteVal * qty;
-            }
-          }
-          setState(() {
-            groupedOrders = grouped.values.toList();
-            totalIncome = income;
-            totalSavedWaste = savedWaste;
-            isLoading = false;
-          });
-        } else {
-          setState(() {
-            groupedOrders = [];
-            totalIncome = 0;
-            totalSavedWaste = 0;
-            isLoading = false;
-          });
+          rawOrders.addAll(data['data']);
         }
-      } else {
-        setState(() {
-          groupedOrders = [];
-          totalIncome = 0;
-          totalSavedWaste = 0;
-          isLoading = false;
-        });
       }
+      if (responseOrg.statusCode == 200) {
+        final data = json.decode(responseOrg.body);
+        if (data['success'] == true && data['data'] is List) {
+          rawOrders.addAll(data['data']);
+        }
+      }
+
+      double income = 0;
+      double savedWaste = 0;
+      Map<String, List<Map<String, dynamic>>> grouped = {};
+      for (final order in rawOrders) {
+        final orderInfo = order['order_info'] ?? {};
+        final post = order['post'] ?? {};
+        final status = orderInfo['status'];
+        if (status == 3 || status == '3') {
+          final orderNb = orderInfo['order_nb']?.toString() ?? '';
+          if (orderNb.isNotEmpty) {
+            grouped.putIfAbsent(orderNb, () => []).add(order);
+          }
+          final priceSpecial =
+              double.tryParse(post['price_special']?.toString() ?? '0') ?? 0;
+          final qty =
+              int.tryParse(orderInfo['post_quantity']?.toString() ?? '1') ?? 1;
+          final savedWasteVal =
+              double.tryParse(post['saved_waste']?.toString() ?? '0') ?? 0;
+          income += priceSpecial * qty;
+          savedWaste += savedWasteVal * qty;
+        }
+      }
+      setState(() {
+        groupedOrders = grouped.values.toList();
+        totalIncome = income;
+        totalSavedWaste = savedWaste;
+        isLoading = false;
+      });
     } catch (e) {
       setState(() {
         groupedOrders = [];
@@ -121,7 +121,39 @@ class _RestaurantStatementScreenState extends State<RestaurantStatementScreen> {
 
   List<List<Map<String, dynamic>>> get filteredGroups {
     final now = DateTime.now();
-    if (_selectedFilter == 0) {
+    if (_selectedDateRange != null) {
+      // กรองตามช่วงวันที่ที่เลือก
+      return groupedOrders.where((group) {
+        final orderInfo = group.first['order_info'] ?? {};
+        final completeDateStr =
+            orderInfo['oder_complete_date']?.toString() ?? '';
+        DateTime? dt;
+        if (completeDateStr.isNotEmpty) {
+          try {
+            if (completeDateStr.contains('-')) {
+              dt = DateTime.parse(completeDateStr);
+            } else {
+              final parts = completeDateStr.split(' ');
+              final dateParts = parts[0].split('/');
+              final timeParts =
+                  parts.length > 1 ? parts[1].split(':') : ['00', '00', '00'];
+              dt = DateTime(
+                int.parse(dateParts[2]),
+                int.parse(dateParts[1]),
+                int.parse(dateParts[0]),
+                int.parse(timeParts[0]),
+                int.parse(timeParts[1]),
+                timeParts.length > 2 ? int.parse(timeParts[2]) : 0,
+              );
+            }
+          } catch (_) {}
+        }
+        return dt != null &&
+            dt.isAfter(
+                _selectedDateRange!.start.subtract(const Duration(days: 1))) &&
+            dt.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
+      }).toList();
+    } else if (_selectedFilter == 0) {
       // รายวัน: ใช้ oder_complete_date ตรงกับวันที่ปัจจุบัน
       return groupedOrders.where((group) {
         final orderInfo = group.first['order_info'] ?? {};
@@ -245,43 +277,119 @@ class _RestaurantStatementScreenState extends State<RestaurantStatementScreen> {
                     ),
                     borderRadius: BorderRadius.circular(18),
                   ),
-                  child: Row(
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('ยอดขายรวม',
-                                style: TextStyle(
-                                    fontSize: 15,
-                                    color: Colors.white.withOpacity(0.9))),
-                            Text('฿${filteredIncome.toStringAsFixed(0)}',
-                                style: TextStyle(
-                                    fontSize: 22,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 8),
-                            Text('ลดขยะอาหารรวม',
-                                style: TextStyle(
-                                    fontSize: 15,
-                                    color: Colors.white.withOpacity(0.9))),
-                            Text(
-                                '${filteredSavedWaste.toStringAsFixed(2)} กิโลกรัม',
-                                style: TextStyle(
-                                    fontSize: 22,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold)),
-                          ],
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('ยอดขายรวม',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        color: Colors.white.withOpacity(0.9))),
+                                Text('฿${filteredIncome.toStringAsFixed(0)}',
+                                    style: TextStyle(
+                                        fontSize: 22,
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 8),
+                                Text('ลดขยะอาหารรวม',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        color: Colors.white.withOpacity(0.9))),
+                                Text(
+                                    '${filteredSavedWaste.toStringAsFixed(2)} กิโลกรัม',
+                                    style: TextStyle(
+                                        fontSize: 22,
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            children: [
+                              _buildFilterButton(0, 'รายวัน'),
+                              const SizedBox(height: 6),
+                              _buildFilterButton(1, 'รายเดือน'),
+                              const SizedBox(height: 6),
+                              _buildFilterButton(2, 'รายปี'),
+                            ],
+                          ),
+                        ],
+                      ),
+                      // ปุ่มเลือกช่วงวันที่ใน card
+                      const SizedBox(height: 12),
+                      InkWell(
+                        onTap: () async {
+                          final picked = await showDateRangePicker(
+                            context: context,
+                            firstDate: DateTime(DateTime.now().year - 5),
+                            lastDate:
+                                DateTime.now().add(const Duration(days: 1)),
+                            initialDateRange: _selectedDateRange,
+                            builder: (context, child) {
+                              return Theme(
+                                data: ThemeData.light().copyWith(
+                                  colorScheme: const ColorScheme.light(
+                                    primary: Colors.deepOrange,
+                                    onPrimary: Colors.white,
+                                    surface: Colors.white,
+                                    onSurface: Colors.black,
+                                  ),
+                                ),
+                                child: child!,
+                              );
+                            },
+                          );
+                          if (picked != null) {
+                            setState(() {
+                              _selectedDateRange = picked;
+                              _selectedFilter = -1; // disable filter
+                            });
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          decoration: BoxDecoration(
+                            color: Colors.grey[200],
+                            borderRadius: BorderRadius.circular(8),
+                            border:
+                                Border.all(color: Colors.deepOrange, width: 1),
+                          ),
+                          child: Center(
+                            child: Text(
+                              _selectedDateRange == null
+                                  ? 'เลือกช่วงวันที่ - ถึงวันที่'
+                                  : 'ช่วงวันที่: ${_selectedDateRange!.start.day}/${_selectedDateRange!.start.month}/${_selectedDateRange!.start.year} - ${_selectedDateRange!.end.day}/${_selectedDateRange!.end.month}/${_selectedDateRange!.end.year}',
+                              style: TextStyle(
+                                color: Colors.deepOrange,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                      Column(
-                        children: [
-                          _buildFilterButton(0, 'รายวัน'),
-                          const SizedBox(height: 6),
-                          _buildFilterButton(1, 'รายเดือน'),
-                          const SizedBox(height: 6),
-                          _buildFilterButton(2, 'รายปี'),
-                        ],
+                    ],
+                  ),
+                ),
+                // เพิ่มบรรทัดนี้: แสดง "รายการทั้งหมด xx รายการ" มุมขวาใต้การ์ดสรุป
+                Padding(
+                  padding: const EdgeInsets.only(right: 24, top: 4, bottom: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Text(
+                        'ทั้งหมด ${filteredGroups.fold<int>(0, (sum, group) => sum + group.length)} รายการ',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: Colors.grey[700],
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ],
                   ),
@@ -327,7 +435,8 @@ class _RestaurantStatementScreenState extends State<RestaurantStatementScreen> {
   }
 
   Widget _buildFilterButton(int value, String label) {
-    final bool selected = _selectedFilter == value;
+    final bool selected =
+        _selectedFilter == value && _selectedDateRange == null;
     return SizedBox(
       width: 100,
       height: 32,
@@ -353,7 +462,7 @@ class _RestaurantStatementScreenState extends State<RestaurantStatementScreen> {
                         return ListTile(
                           title: Text(thaiMonths[i]),
                           selected: i + 1 == initialMonth,
-                          selectedTileColor: Colors.deepOrange.withOpacity(0.1),
+                          selectedTileColor: Colors.orange.withOpacity(0.1),
                           onTap: () => Navigator.pop(context, i + 1),
                         );
                       },
@@ -367,6 +476,7 @@ class _RestaurantStatementScreenState extends State<RestaurantStatementScreen> {
                 _selectedFilter = value;
                 _selectedMonth = pickedMonth;
                 _selectedYear = DateTime.now().year;
+                _selectedDateRange = null; // รีเซ็ตช่วงวันที่
               });
             }
           } else if (value == 2) {
@@ -390,6 +500,7 @@ class _RestaurantStatementScreenState extends State<RestaurantStatementScreen> {
                 _selectedFilter = value;
                 _selectedYear = pickedYear;
                 _selectedMonth = null;
+                _selectedDateRange = null; // รีเซ็ตช่วงวันที่
               });
             }
           } else {
@@ -397,6 +508,7 @@ class _RestaurantStatementScreenState extends State<RestaurantStatementScreen> {
               _selectedFilter = value;
               _selectedMonth = null;
               _selectedYear = null;
+              _selectedDateRange = null; // รีเซ็ตช่วงวันที่
             });
           }
         },

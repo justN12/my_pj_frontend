@@ -1,10 +1,11 @@
 import 'dart:convert';
-import 'map_picker.dart'; 
-import 'dart:typed_data'; 
+import 'map_picker.dart';
+import 'dart:typed_data';
 import '../config/api_config.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:awesome_dialog/awesome_dialog.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -29,8 +30,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _longitudeController = TextEditingController();
 
   Uint8List? _imageBytes;
-  String? _imageFileName; 
-  bool _obscurePassword = true; 
+  String? _imageFileName;
+  bool _obscurePassword = true;
 
   @override
   void initState() {
@@ -170,30 +171,48 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
         if (response.statusCode == 201) {
           if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(data['message']),
-              backgroundColor: Colors.green,
-            ),
-          );
-          Navigator.pop(context);
+          AwesomeDialog(
+            context: context,
+            dialogType: DialogType.success,
+            animType: AnimType.scale,
+            title: 'ลงทะเบียนสำเร็จ',
+            desc: 'ลงทะเบียนสำเร็จ',
+            autoHide: const Duration(seconds: 2),
+          ).show().then((_) {
+            Navigator.pop(context);
+          });
+        } else if (response.statusCode == 400 &&
+            (data['message']?.contains('อีเมลนี้ถูกใช้งานแล้ว') ?? false)) {
+          if (!context.mounted) return;
+          AwesomeDialog(
+            context: context,
+            dialogType: DialogType.error,
+            animType: AnimType.scale,
+            title: 'อีเมลนี้ถูกใช้งานแล้ว',
+            desc: data['message'],
+            btnOkOnPress: () {},
+          ).show();
         } else {
           if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(data['message'] ?? 'เกิดข้อผิดพลาด'),
-              backgroundColor: Colors.red,
-            ),
-          );
+          AwesomeDialog(
+            context: context,
+            dialogType: DialogType.error,
+            animType: AnimType.scale,
+            title: 'เกิดข้อผิดพลาด',
+            desc: data['message'] ?? 'เกิดข้อผิดพลาด',
+            btnOkOnPress: () {},
+          ).show();
         }
       } catch (e) {
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('เกิดข้อผิดพลาด: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        AwesomeDialog(
+          context: context,
+          dialogType: DialogType.error,
+          animType: AnimType.scale,
+          title: 'เกิดข้อผิดพลาด',
+          desc: 'เกิดข้อผิดพลาด: ${e.toString()}',
+          btnOkOnPress: () {},
+        ).show();
       }
     }
   }
@@ -294,14 +313,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   icon: Icons.phone_outlined,
                   keyboardType: TextInputType.phone,
                 ),
-                _buildLocationPicker(), 
+                _buildLocationPicker(),
                 const SizedBox(height: 32),
                 SizedBox(
                   width: double.infinity,
                   height: 55,
                   child: ElevatedButton(
                     onPressed: () {
-                      _register(); 
+                      _register();
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFFF6F42),
@@ -417,8 +436,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     required List<String> items,
   }) {
     return Container(
-      width: MediaQuery.of(context).size.width *
-          0.43, 
+      width: MediaQuery.of(context).size.width * 0.43,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(15),
@@ -433,7 +451,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ),
       child: DropdownButtonFormField<String>(
         value: controller.text.isNotEmpty ? controller.text : null,
-        isExpanded: true, 
+        isExpanded: true,
         decoration: InputDecoration(
           hintText: hintText,
           hintStyle: TextStyle(
